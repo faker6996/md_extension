@@ -193,7 +193,7 @@ export function checkChromeAvailable(browserExecutablePath?: string): boolean {
 export async function showChromeInstallInstructions(browserExecutablePath?: string): Promise<void> {
   const message = browserExecutablePath
     ? `Configured browser path was not found or is not executable: ${browserExecutablePath}`
-    : 'Chrome/Chromium not found. Please install Google Chrome, Chromium, or Microsoft Edge for PDF export.';
+    : 'Chrome/Chromium not found. Please install Google Chrome, Chromium, or Microsoft Edge for PDF and image export.';
   const choice = await vscode.window.showErrorMessage(message, 'Download Chrome', 'Dismiss');
 
   if (choice === 'Download Chrome') {

@@ -111,13 +111,31 @@ function hasWideCodeBlock(content: string, threshold: number): boolean {
   return false;
 }
 
-async function showSuccessMessage(outputPath: string, config: MdxExporterConfig): Promise<void> {
-  const buttons: string[] = [];
-
-  if (config.openAfterExport) {
-    buttons.push('Open File');
+async function openExportedFile(outputPath: string): Promise<void> {
+  const outputUri = vscode.Uri.file(outputPath);
+  if (path.extname(outputPath).toLowerCase() === '.pdf') {
+    await vscode.commands.executeCommand('vscode.openWith', outputUri, PdfViewerProvider.viewType);
+    return;
   }
-  buttons.push('Reveal in File Explorer');
+  await vscode.env.openExternal(outputUri);
+}
+
+async function showSuccessMessage(outputPath: string, config: MdxExporterConfig): Promise<void> {
+  if (config.openAfterExport) {
+    try {
+      await openExportedFile(outputPath);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      logLine(`[open-export] failed: ${errorMessage}`);
+      void vscode.window.showWarningMessage(
+        `Export succeeded, but the file could not be opened: ${errorMessage}`
+      );
+    }
+  }
+
+  const buttons = config.openAfterExport
+    ? ['Reveal in File Explorer']
+    : ['Open File', 'Reveal in File Explorer'];
 
   const choice = await vscode.window.showInformationMessage(
     `Successfully exported to: ${outputPath}`,
@@ -125,12 +143,7 @@ async function showSuccessMessage(outputPath: string, config: MdxExporterConfig)
   );
 
   if (choice === 'Open File') {
-    const outputUri = vscode.Uri.file(outputPath);
-    if (path.extname(outputPath).toLowerCase() === '.pdf') {
-      await vscode.commands.executeCommand('vscode.openWith', outputUri, PdfViewerProvider.viewType);
-    } else {
-      await vscode.env.openExternal(outputUri);
-    }
+    await openExportedFile(outputPath);
   } else if (choice === 'Reveal in File Explorer') {
     await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(outputPath));
   }
@@ -142,7 +155,7 @@ async function runExport(
   format: ExportFormat,
   config: MdxExporterConfig
 ): Promise<void> {
-  const content = fs.readFileSync(inputPath, 'utf-8');
+  const content = await fs.promises.readFile(inputPath, 'utf-8');
   const baseDir = path.dirname(inputPath);
   const themeMode = resolveExportThemeMode(config);
   const contentWidth = resolveExportContentWidth(config);
@@ -156,6 +169,7 @@ async function runExport(
       );
     }
     const html = markdownToHtml(content, baseDir, config.styles, false, {
+      allowRawHtml: false,
       renderTarget: 'pdf',
       themeMode,
       contentWidth,
@@ -180,6 +194,7 @@ async function runExport(
 
   if (format === 'png' || format === 'jpeg') {
     const html = markdownToHtml(content, baseDir, config.styles, false, {
+      allowRawHtml: false,
       renderTarget: 'image',
       themeMode,
       contentWidth,
@@ -232,7 +247,8 @@ async function exportMarkdown(
   const config = getConfig();
   logLine(`--- Export ${format.toUpperCase()} @ ${new Date().toISOString()} ---`);
 
-  if (format === 'pdf' && !checkChromeAvailable(config.browserExecutablePath)) {
+  const requiresBrowser = format === 'pdf' || format === 'png' || format === 'jpeg';
+  if (requiresBrowser && !checkChromeAvailable(config.browserExecutablePath)) {
     logLine('[chrome] not found');
     await showChromeInstallInstructions(config.browserExecutablePath);
     return;
@@ -283,7 +299,7 @@ async function exportMarkdown(
   }
 
   try {
-    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logLine(`[mkdir] failed: ${errorMessage}`);
@@ -291,6 +307,8 @@ async function exportMarkdown(
     return;
   }
 
+  let exportError: unknown;
+  let exportFailed = false;
   await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
@@ -300,20 +318,27 @@ async function exportMarkdown(
     async () => {
       try {
         await runExport(inputPath, outputPath, format, config);
-        await showSuccessMessage(outputPath, config);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        logLine(`[export] failed: ${errorMessage}`);
-        const choice = await vscode.window.showErrorMessage(
-          `Export failed: ${errorMessage}`,
-          'Open Logs'
-        );
-        if (choice === 'Open Logs') {
-          showLogs();
-        }
+        exportFailed = true;
+        exportError = error;
       }
     }
   );
+
+  if (exportFailed) {
+    const errorMessage = exportError instanceof Error ? exportError.message : String(exportError);
+    logLine(`[export] failed: ${errorMessage}`);
+    const choice = await vscode.window.showErrorMessage(
+      `Export failed: ${errorMessage}`,
+      'Open Logs'
+    );
+    if (choice === 'Open Logs') {
+      showLogs();
+    }
+    return;
+  }
+
+  await showSuccessMessage(outputPath, config);
 }
 
 export async function exportPdf(resourceUri?: vscode.Uri): Promise<void> {

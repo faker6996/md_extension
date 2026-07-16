@@ -29,7 +29,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 20.16
           cache: npm
 
       - name: Configure Git
@@ -42,6 +42,9 @@ jobs:
 
       - name: Run Lint
         run: npm run lint
+
+      - name: Run Type Check
+        run: npm run typecheck
 
       - name: Run Tests
         run: npm test

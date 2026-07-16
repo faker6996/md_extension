@@ -43,10 +43,17 @@ function resetSharedBrowserState(): void {
 }
 
 function buildLaunchOptions(chromePath: string) {
+  const args = ['--disable-gpu'];
+  if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) {
+    // Chromium refuses to start as root unless its sandbox is disabled. Normal
+    // desktop extension hosts keep the browser sandbox enabled.
+    args.push('--no-sandbox', '--disable-setuid-sandbox');
+  }
+
   return {
     executablePath: chromePath,
     headless: true as const,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu'],
+    args,
   };
 }
 

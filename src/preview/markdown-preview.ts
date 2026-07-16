@@ -9,13 +9,20 @@ import { markdownToHtml } from '../converters';
 export class MarkdownPreviewPanel {
   public static currentPanel: MarkdownPreviewPanel | undefined;
   private static readonly viewType = 'mdxExporter.preview';
+  private static readonly updateDebounceMs = 150;
 
   private readonly panel: vscode.WebviewPanel;
   private readonly extensionUri: vscode.Uri;
   private document: vscode.TextDocument | undefined;
   private disposables: vscode.Disposable[] = [];
+  private updateTimer: ReturnType<typeof setTimeout> | undefined;
+  private updatePending = false;
+  private disposed = false;
 
-  public static createOrShow(extensionUri: vscode.Uri, document?: vscode.TextDocument) {
+  public static createOrShow(
+    extensionUri: vscode.Uri,
+    document?: vscode.TextDocument
+  ): MarkdownPreviewPanel {
     const column = vscode.ViewColumn.Beside;
 
     // If we already have a panel, show it
@@ -38,7 +45,7 @@ export class MarkdownPreviewPanel {
         localResourceRoots: MarkdownPreviewPanel.deduplicateUris([
           extensionUri,
           ...MarkdownPreviewPanel.getWorkspaceRootUris(),
-          ...(document ? [vscode.Uri.file(path.dirname(document.uri.fsPath))] : []),
+          ...(document ? [MarkdownPreviewPanel.getParentResourceUri(document.uri)] : []),
         ]),
       }
     );
@@ -66,7 +73,7 @@ export class MarkdownPreviewPanel {
     vscode.workspace.onDidChangeTextDocument(
       (e) => {
         if (this.document && e.document.uri.toString() === this.document.uri.toString()) {
-          this.updateContent();
+          this.scheduleUpdate();
         }
       },
       null,
@@ -78,7 +85,27 @@ export class MarkdownPreviewPanel {
       (editor) => {
         if (editor && this.isMarkdownFile(editor.document)) {
           this.document = editor.document;
-          this.updateContent();
+          this.scheduleUpdate(0);
+        }
+      },
+      null,
+      this.disposables
+    );
+
+    this.panel.onDidChangeViewState(
+      (event) => {
+        if (event.webviewPanel.visible && this.updatePending) {
+          this.scheduleUpdate(0);
+        }
+      },
+      null,
+      this.disposables
+    );
+
+    vscode.workspace.onDidChangeConfiguration(
+      (event) => {
+        if (event.affectsConfiguration('mdxExporter')) {
+          this.scheduleUpdate(0);
         }
       },
       null,
@@ -86,13 +113,21 @@ export class MarkdownPreviewPanel {
     );
   }
 
-  public update(document: vscode.TextDocument) {
+  public update(document: vscode.TextDocument): void {
     this.document = document;
-    this.updateContent();
+    this.scheduleUpdate(0);
   }
 
   private static getWorkspaceRootUris(): vscode.Uri[] {
     return (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri);
+  }
+
+  private static getParentResourceUri(uri: vscode.Uri): vscode.Uri {
+    return uri.with({
+      path: path.posix.dirname(uri.path),
+      query: '',
+      fragment: '',
+    });
   }
 
   private static deduplicateUris(uris: vscode.Uri[]): vscode.Uri[] {
@@ -108,15 +143,27 @@ export class MarkdownPreviewPanel {
     return deduplicated;
   }
 
+  private resolveFileSystemResourceUri(filePath: string): vscode.Uri {
+    if (!this.document || this.document.uri.scheme === 'file') {
+      return vscode.Uri.file(filePath);
+    }
+
+    return this.document.uri.with({
+      path: filePath.split(path.sep).join(path.posix.sep),
+      query: '',
+      fragment: '',
+    });
+  }
+
   private resolveLocalResourceRoots(baseDir: string, customStyles: string[]): vscode.Uri[] {
     const styleRoots = customStyles.map((stylePath) => {
       const fullPath = path.isAbsolute(stylePath) ? stylePath : path.join(baseDir, stylePath);
-      return vscode.Uri.file(path.dirname(fullPath));
+      return this.resolveFileSystemResourceUri(path.dirname(fullPath));
     });
 
     return MarkdownPreviewPanel.deduplicateUris([
       this.extensionUri,
-      vscode.Uri.file(baseDir),
+      this.resolveFileSystemResourceUri(baseDir),
       ...MarkdownPreviewPanel.getWorkspaceRootUris(),
       ...styleRoots,
     ]);
@@ -130,7 +177,31 @@ export class MarkdownPreviewPanel {
     );
   }
 
-  private updateContent() {
+  private scheduleUpdate(delayMs = MarkdownPreviewPanel.updateDebounceMs): void {
+    if (this.disposed) {
+      return;
+    }
+
+    this.updatePending = true;
+    if (this.updateTimer) {
+      clearTimeout(this.updateTimer);
+      this.updateTimer = undefined;
+    }
+    if (!this.panel.visible) {
+      return;
+    }
+
+    this.updateTimer = setTimeout(() => {
+      this.updateTimer = undefined;
+      if (this.disposed || !this.updatePending) {
+        return;
+      }
+      this.updatePending = false;
+      this.updateContent();
+    }, delayMs);
+  }
+
+  private updateContent(): void {
     if (!this.document) {
       this.panel.webview.html = this.getEmptyHtml();
       return;
@@ -150,6 +221,9 @@ export class MarkdownPreviewPanel {
     );
     const nonce = crypto.randomBytes(16).toString('base64');
     const unsafeEvalDirective = allowUnsafeEvalInPreview ? " 'unsafe-eval'" : '';
+    const mermaidScriptUrl = this.panel.webview
+      .asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'out', 'mermaid', 'mermaid.min.js'))
+      .toString();
 
     this.panel.webview.options = {
       ...this.panel.webview.options,
@@ -162,6 +236,7 @@ export class MarkdownPreviewPanel {
       scriptNonce: nonce,
       styleNonce: nonce,
       plantUmlServerUrl,
+      mermaidScriptUrl,
     });
 
     // Use nonce-based CSP for inline scripts/styles generated by markdownToHtml.
@@ -200,10 +275,17 @@ export class MarkdownPreviewPanel {
 </html>`;
   }
 
-  public dispose() {
+  public dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
     MarkdownPreviewPanel.currentPanel = undefined;
 
-    this.panel.dispose();
+    if (this.updateTimer) {
+      clearTimeout(this.updateTimer);
+      this.updateTimer = undefined;
+    }
 
     while (this.disposables.length) {
       const disposable = this.disposables.pop();

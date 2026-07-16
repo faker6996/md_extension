@@ -306,5 +306,5 @@ export async function markdownToDocx(
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
+  await fs.promises.writeFile(outputPath, buffer);
 }

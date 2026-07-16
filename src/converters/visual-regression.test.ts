@@ -15,6 +15,9 @@ import {
 
 const chromePath = findChromePath();
 const updateBaselines = process.env.MDX_UPDATE_VISUAL_BASELINES === '1';
+// Browser/font rasterization can legitimately vary across Chrome and OS patch
+// versions. Layout regressions affect substantially more than this allowance.
+const maxDiffPixelRatio = 0.005;
 
 function readPng(buffer: Buffer): PNG {
   return PNG.sync.read(buffer);
@@ -46,12 +49,14 @@ async function assertVisualSnapshot(themeMode: RenderThemeMode): Promise<void> {
     { threshold: 0.1 }
   );
 
-  if (diffPixels > 0) {
+  const diffPixelRatio = diffPixels / (expectedImage.width * expectedImage.height);
+  if (diffPixelRatio > maxDiffPixelRatio) {
     const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), `mdx-visual-diff-${themeMode}-`));
     fs.writeFileSync(path.join(artifactDir, `actual-${themeMode}.png`), actualBuffer);
     fs.writeFileSync(path.join(artifactDir, `diff-${themeMode}.png`), PNG.sync.write(diffImage));
     assert.fail(
-      `Visual regression mismatch for ${themeMode}: ${diffPixels} pixels changed. Artifacts: ${artifactDir}`
+      `Visual regression mismatch for ${themeMode}: ${diffPixels} pixels changed ` +
+        `(${(diffPixelRatio * 100).toFixed(3)}%). Artifacts: ${artifactDir}`
     );
   }
 }

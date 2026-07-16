@@ -44,7 +44,7 @@ export async function exportDocxToPdf(resourceUri?: vscode.Uri): Promise<void> {
   const outputPath = outputUri.fsPath;
 
   try {
-    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logLine(`[mkdir] failed: ${errorMessage}`);
@@ -110,7 +110,7 @@ export async function convertDocxToMd(resourceUri?: vscode.Uri): Promise<void> {
   const outputPath = outputUri.fsPath;
 
   try {
-    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logLine(`[mkdir] failed: ${errorMessage}`);
@@ -127,7 +127,7 @@ export async function convertDocxToMd(resourceUri?: vscode.Uri): Promise<void> {
     async () => {
       try {
         const markdown = await docxToMarkdown(inputPath);
-        fs.writeFileSync(outputPath, markdown, 'utf-8');
+        await fs.promises.writeFile(outputPath, markdown, 'utf-8');
 
         const document = await vscode.workspace.openTextDocument(outputPath);
         await vscode.window.showTextDocument(document);

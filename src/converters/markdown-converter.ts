@@ -247,6 +247,7 @@ export interface MarkdownHtmlOptions {
   renderTarget?: RenderTarget;
   themeMode?: RenderThemeMode;
   contentWidth?: RenderContentWidth;
+  mermaidScriptUrl?: string;
 }
 
 // PlantUML encoding for server API
@@ -563,24 +564,41 @@ function getPinnedMermaidCdnUrl(): string {
     // Fall back to a pinned known-good version if package metadata is unavailable.
   }
 
-  return 'https://cdn.jsdelivr.net/npm/mermaid@10.9.5/dist/mermaid.min.js';
+  return 'https://cdn.jsdelivr.net/npm/mermaid@10.9.6/dist/mermaid.min.js';
 }
 
-export function getMermaidScriptTag(scriptNonce?: string): string {
-  const nonceAttr = getNonceAttr(scriptNonce);
-  let mermaidScriptTag = `<script src="${getPinnedMermaidCdnUrl()}"${nonceAttr}></script>`;
+let cachedBundledMermaidScript: string | null | undefined;
+
+function getBundledMermaidScript(): string | null {
+  if (cachedBundledMermaidScript !== undefined) {
+    return cachedBundledMermaidScript;
+  }
+
   try {
     for (const mermaidPath of getBundledMermaidPathCandidates()) {
       if (fs.existsSync(mermaidPath)) {
-        const mermaidScript = fs.readFileSync(mermaidPath, 'utf-8');
-        mermaidScriptTag = `<script${nonceAttr}>${mermaidScript}</script>`;
-        break;
+        cachedBundledMermaidScript = fs.readFileSync(mermaidPath, 'utf-8');
+        return cachedBundledMermaidScript;
       }
     }
   } catch {
-    // Fall back to CDN if local bundle can't be loaded.
+    // Fall back to the pinned CDN below.
   }
-  return mermaidScriptTag;
+
+  cachedBundledMermaidScript = null;
+  return null;
+}
+
+export function getMermaidScriptTag(scriptNonce?: string, scriptUrl?: string): string {
+  const nonceAttr = getNonceAttr(scriptNonce);
+  if (scriptUrl) {
+    return `<script src="${escapeHtml(scriptUrl)}"${nonceAttr}></script>`;
+  }
+
+  const mermaidScript = getBundledMermaidScript();
+  return mermaidScript
+    ? `<script${nonceAttr}>${mermaidScript}</script>`
+    : `<script src="${getPinnedMermaidCdnUrl()}"${nonceAttr}></script>`;
 }
 
 
@@ -632,7 +650,10 @@ export function markdownToHtml(
   const htmlContent = parser.render(processedContent);
 
   // Load local Mermaid bundle when available to avoid CDN dependency.
-  const mermaidScriptTag = getMermaidScriptTag(htmlOptions?.scriptNonce);
+  const mermaidScriptTag = getMermaidScriptTag(
+    htmlOptions?.scriptNonce,
+    htmlOptions?.mermaidScriptUrl
+  );
 
   // Load custom CSS files
   let customCss = '';

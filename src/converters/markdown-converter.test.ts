@@ -164,6 +164,18 @@ void test('getMermaidScriptTag avoids unpinned Mermaid CDN fallback', () => {
   assert.doesNotMatch(scriptTag, /cdn\.jsdelivr\.net\/npm\/mermaid\/dist\/mermaid\.min\.js/);
 });
 
+void test('getMermaidScriptTag uses an escaped external bundle URL for previews', () => {
+  const scriptTag = getMermaidScriptTag(
+    'nonce-xyz',
+    'https://preview.test/mermaid.min.js?value=<unsafe>'
+  );
+
+  assert.equal(
+    scriptTag,
+    '<script src="https://preview.test/mermaid.min.js?value=&lt;unsafe&gt;" nonce="nonce-xyz"></script>'
+  );
+});
+
 void test('markdownToHtml uses configured PlantUML server URL', () => {
   const html = markdownToHtml('@startuml\nAlice -> Bob\n@enduml', '/tmp', [], false, {
     plantUmlServerUrl: 'https://plantuml.example.internal/plantuml',
@@ -442,8 +454,8 @@ void test(
     });
 
     const browser = await puppeteer.launch({
-      headless: 'new',
-      executablePath: chromePath,
+      headless: true,
+      executablePath: chromePath ?? undefined,
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
 

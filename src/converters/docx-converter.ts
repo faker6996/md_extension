@@ -6,7 +6,7 @@ import mammoth from 'mammoth';
  * Used for DOCX → PDF conversion (HTML → Puppeteer → PDF)
  */
 export async function docxToHtml(docxPath: string): Promise<string> {
-  const buffer = fs.readFileSync(docxPath);
+  const buffer = await fs.promises.readFile(docxPath);
   const result = await mammoth.convertToHtml({ buffer });
 
   // Wrap in full HTML document with styling
@@ -114,7 +114,7 @@ ${result.value}
  * Uses mammoth to get HTML, then converts HTML to Markdown
  */
 export async function docxToMarkdown(docxPath: string): Promise<string> {
-  const buffer = fs.readFileSync(docxPath);
+  const buffer = await fs.promises.readFile(docxPath);
   const result = await mammoth.convertToHtml({ buffer });
   return htmlToMarkdown(result.value);
 }

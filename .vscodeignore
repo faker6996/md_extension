@@ -14,9 +14,14 @@ tsconfig.json
 node_modules/**
 .vscode-test/**
 *.vsix
+scripts/**
 
 # Documentation (keep README)
 CHANGELOG.md
+EXPORT_FLOW_REPORT.md
+preview-showcase.md
+test_mermaid.md
+test_mermaid.pdf
 
 # Git
 .git/**
@@ -24,6 +29,8 @@ CHANGELOG.md
 
 # Other
 **/*.map
+out/**/*.d.ts
+out/**/*.d.ts.map
 *.log
 .DS_Store
 Thumbs.db
