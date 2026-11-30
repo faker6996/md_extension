@@ -34,7 +34,7 @@ async function main() {
     outfile: path.join(destDir, 'pdf.worker.min.js'),
     bundle: true,
     minify: true,
-    format: 'iife',
+    format: 'esm',
     platform: 'browser',
     sourcemap: false,
     logLevel: 'silent',
@@ -59,6 +59,18 @@ async function main() {
   await fs.cp(path.join(viewerAssetDir, 'images'), path.join(destDir, 'images'), {
     recursive: true,
   });
+  await fs.cp(path.join(pdfJsRoot, 'cmaps'), path.join(destDir, 'cmaps'), {
+    recursive: true,
+  });
+  await fs.cp(path.join(pdfJsRoot, 'standard_fonts'), path.join(destDir, 'standard_fonts'), {
+    recursive: true,
+  });
+  await fs.cp(path.join(pdfJsRoot, 'wasm'), path.join(destDir, 'wasm'), {
+    recursive: true,
+  });
+  await fs.cp(path.join(pdfJsRoot, 'iccs'), path.join(destDir, 'iccs'), {
+    recursive: true,
+  });
 
   // Clean up old copied artifacts (from previous versions of this script)
   await fs.rm(path.join(destDir, 'pdf.min.mjs'), { force: true });
@@ -69,6 +81,26 @@ async function main() {
     path.join(repoRoot, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js'),
     path.join(mermaidDestDir, 'mermaid.min.js')
   );
+
+  // Copy KaTeX stylesheet and woff2 fonts so math renders offline in preview and export.
+  const katexSrcDir = path.join(repoRoot, 'node_modules', 'katex', 'dist');
+  const katexDestDir = path.join(repoRoot, 'out', 'katex');
+  const katexFontsDestDir = path.join(katexDestDir, 'fonts');
+  await fs.rm(katexDestDir, { recursive: true, force: true });
+  await fs.mkdir(katexFontsDestDir, { recursive: true });
+  await fs.copyFile(
+    path.join(katexSrcDir, 'katex.min.css'),
+    path.join(katexDestDir, 'katex.min.css')
+  );
+  const fontFiles = await fs.readdir(path.join(katexSrcDir, 'fonts'));
+  for (const fontFile of fontFiles) {
+    if (fontFile.endsWith('.woff2')) {
+      await fs.copyFile(
+        path.join(katexSrcDir, 'fonts', fontFile),
+        path.join(katexFontsDestDir, fontFile)
+      );
+    }
+  }
 }
 
 await main();

@@ -1,6 +1,6 @@
-import puppeteer, { Browser, Page } from 'puppeteer-core';
-import { findChromePath } from '../chrome-path';
+import { Page } from 'puppeteer-core';
 import { buildPlantUmlSvgUrl, escapeHtml, getMermaidScriptTag } from '../markdown-converter';
+import { withSharedExportPage } from '../pdf-image-converter';
 import type { DiagramImage } from './types';
 
 function buildDiagramHtml(
@@ -68,42 +68,20 @@ async function waitForDiagram(page: Page, diagramType: 'mermaid' | 'plantuml', s
 export async function renderDiagramToPngBuffer(
   diagramType: 'mermaid' | 'plantuml',
   code: string,
-  sharedBrowser?: Browser,
   browserExecutablePath?: string,
   plantUmlServerUrl?: string
 ): Promise<DiagramImage | null> {
-  const ownsBrowser = !sharedBrowser;
-  let browser: Browser | null = sharedBrowser ?? null;
+  const diagramHtml = buildDiagramHtml(diagramType, code, plantUmlServerUrl);
+  if (!diagramHtml) {
+    return null;
+  }
 
-  try {
-    if (ownsBrowser) {
-      const chromePath = findChromePath(browserExecutablePath);
-      if (!chromePath) {
-        throw new Error(
-          'Chrome/Chromium not found. Please install Google Chrome, Chromium, or Microsoft Edge.'
-        );
-      }
-      browser = await puppeteer.launch({
-        executablePath: chromePath,
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu'],
-      });
-    }
-
-    if (!browser) {
-      return null;
-    }
-
-    const page = await browser.newPage();
+  return await withSharedExportPage(browserExecutablePath, async (page) => {
     const padding = 8;
-    const diagramHtml = buildDiagramHtml(diagramType, code, plantUmlServerUrl);
-    if (!diagramHtml) {
-      return null;
-    }
     const { html, selector } = diagramHtml;
     const baseViewport = { width: 1600, height: 1200 };
     await page.setViewport(baseViewport);
-    await page.setContent(html, { waitUntil: 'networkidle0' });
+    await page.setContent(html, { waitUntil: 'networkidle0', timeout: 15_000 }).catch(() => undefined);
     await waitForDiagram(page, diagramType, selector);
 
     let element = await page.$(selector);
@@ -116,7 +94,7 @@ export async function renderDiagramToPngBuffer(
         width: Math.ceil(box.width + padding * 2),
         height: Math.ceil(box.height + padding * 2),
       });
-      await page.setContent(html, { waitUntil: 'networkidle0' });
+      await page.setContent(html, { waitUntil: 'networkidle0', timeout: 15_000 }).catch(() => undefined);
       await waitForDiagram(page, diagramType, selector);
       element = await page.$(selector);
       box = element ? await element.boundingBox() : null;
@@ -147,11 +125,7 @@ export async function renderDiagramToPngBuffer(
       width: Math.round(clipWidth),
       height: Math.round(clipHeight),
     };
-  } finally {
-    if (ownsBrowser && browser) {
-      await browser.close();
-    }
-  }
+  });
 }
 
 export function encodeDiagramMarker(type: 'mermaid' | 'plantuml', code: string): string {

@@ -10,7 +10,12 @@ export const viewerStyles = `
     );
   }
 
-  * {
+  .toolbar,
+  .toolbar *,
+  .message-panel,
+  .message-panel *,
+  .loading-overlay,
+  .loading-overlay * {
     box-sizing: border-box;
   }
 
@@ -34,12 +39,15 @@ export const viewerStyles = `
     font-size: var(--vscode-font-size, 13px);
   }
 
-  button,
-  input {
+  .toolbar button,
+  .toolbar input,
+  .message-panel button,
+  .message-panel input {
     font: inherit;
   }
 
-  button {
+  .toolbar button,
+  .message-panel button {
     min-width: 30px;
     min-height: 30px;
     padding: 4px 9px;
@@ -51,23 +59,28 @@ export const viewerStyles = `
     white-space: nowrap;
   }
 
-  button:hover:not(:disabled) {
+  .toolbar button:hover:not(:disabled),
+  .message-panel button:hover:not(:disabled) {
     background: var(--vscode-button-hoverBackground, #1177bb);
   }
 
-  button:focus-visible,
-  input:focus-visible,
+  .toolbar button:focus-visible,
+  .toolbar input:focus-visible,
+  .message-panel button:focus-visible,
+  .message-panel input:focus-visible,
   .viewer-container:focus-visible {
     outline: 1px solid var(--vscode-focusBorder, #007fd4);
     outline-offset: 1px;
   }
 
-  button:disabled {
+  .toolbar button:disabled,
+  .message-panel button:disabled {
     opacity: 0.45;
     cursor: default;
   }
 
-  input {
+  .toolbar input,
+  .message-panel input {
     min-height: 28px;
     padding: 3px 7px;
     border: 1px solid var(--vscode-input-border, transparent);
@@ -76,7 +89,8 @@ export const viewerStyles = `
     background: var(--vscode-input-background, #3c3c3c);
   }
 
-  input::placeholder {
+  .toolbar input::placeholder,
+  .message-panel input::placeholder {
     color: var(--vscode-input-placeholderForeground, #a6a6a6);
   }
 

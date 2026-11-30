@@ -1,10 +1,12 @@
 import markdownIt from 'markdown-it';
 import type mdToken from 'markdown-it/lib/token.mjs';
 import { full as emoji } from 'markdown-it-emoji';
+import katex from 'katex';
 import sanitizeHtml from 'sanitize-html';
 import texmath from 'markdown-it-texmath';
 import * as fs from 'fs';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 import * as zlib from 'zlib';
 
 type ImageRowItemRange = {
@@ -158,7 +160,14 @@ function createMarkdownParser(allowRawHtml: boolean, renderTarget: RenderTarget)
   })
     .use(emoji)
     .use(texmath, {
-      engine: { renderToString: (tex: string) => `<span class="katex-inline">${tex}</span>` },
+      engine: {
+        renderToString: (tex: string, options?: { displayMode?: boolean }) =>
+          katex.renderToString(tex, {
+            displayMode: Boolean(options?.displayMode),
+            throwOnError: false,
+            strict: 'ignore',
+          }),
+      },
       delimiters: 'dollars',
     });
 
@@ -248,6 +257,7 @@ export interface MarkdownHtmlOptions {
   themeMode?: RenderThemeMode;
   contentWidth?: RenderContentWidth;
   mermaidScriptUrl?: string;
+  katexCssUrl?: string;
 }
 
 // PlantUML encoding for server API
@@ -587,6 +597,32 @@ function getBundledMermaidScript(): string | null {
 
   cachedBundledMermaidScript = null;
   return null;
+}
+
+function getBundledKatexCssHref(): string | null {
+  const candidates = [
+    path.join(__dirname, 'katex', 'katex.min.css'),
+    path.join(__dirname, '..', '..', 'out', 'katex', 'katex.min.css'),
+    path.join(__dirname, '..', 'node_modules', 'katex', 'dist', 'katex.min.css'),
+    path.join(__dirname, '..', '..', 'node_modules', 'katex', 'dist', 'katex.min.css'),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return pathToFileURL(candidate).href;
+    }
+  }
+
+  return null;
+}
+
+function getBaseHrefUrl(baseDir: string): string {
+  const normalized = baseDir.endsWith(path.sep) ? baseDir : `${baseDir}${path.sep}`;
+  try {
+    return pathToFileURL(normalized).href;
+  } catch {
+    return `file://${baseDir}/`;
+  }
 }
 
 export function getMermaidScriptTag(scriptNonce?: string, scriptUrl?: string): string {
@@ -1079,12 +1115,18 @@ export function markdownToHtml(
       : 'white-space: pre; overflow-wrap: normal; word-break: normal;';
 
   // Create full HTML document with styling
+  const baseHrefUrl = getBaseHrefUrl(baseDir);
+  const katexCssHref =
+    htmlOptions?.katexCssUrl ??
+    getBundledKatexCssHref() ??
+    'https://cdn.jsdelivr.net/npm/katex@0.16.27/dist/katex.min.css';
+
   const fullHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <base href="file://${baseDir}/">
+  <base href="${escapeHtml(baseHrefUrl)}">
   <style${styleNonceAttr}>
     ${cssVariables}
     body {
@@ -1425,21 +1467,7 @@ export function markdownToHtml(
     ${customCss}
   </style>
   <!-- KaTeX for Math -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"${scriptNonceAttr}></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"${scriptNonceAttr}></script>
-  <script${scriptNonceAttr}>
-    document.addEventListener('DOMContentLoaded', () => {
-      if (typeof renderMathInElement === 'function') {
-        renderMathInElement(document.body, {
-          delimiters: [
-            { left: '$$', right: '$$', display: true },
-            { left: '$', right: '$', display: false }
-          ]
-        });
-      }
-    });
-  </script>
+  <link rel="stylesheet" href="${escapeHtml(katexCssHref)}">
   <!-- Mermaid -->
   ${mermaidScriptTag}
   ${mermaidInit}

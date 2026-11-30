@@ -1,3 +1,13 @@
+export interface PdfViewerScriptOptions {
+  pdfUri: string;
+  pdfWorkerUri: string;
+  pdfImagesUri: string;
+  cMapUrl?: string;
+  standardFontDataUrl?: string;
+  wasmUrl?: string;
+  iccUrl?: string;
+}
+
 function serializeForInlineScript(value: string): string {
   return JSON.stringify(value)
     .replace(/</g, '\\u003c')
@@ -7,18 +17,18 @@ function serializeForInlineScript(value: string): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-export function buildPdfViewerScript(
-  pdfUri: string,
-  pdfWorkerUri: string,
-  pdfImagesUri: string
-): string {
+export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
   return `
     (() => {
       'use strict';
 
-      const pdfUrl = ${serializeForInlineScript(pdfUri)};
-      const workerUrl = ${serializeForInlineScript(pdfWorkerUri)};
-      const imageResourcesPath = ${serializeForInlineScript(pdfImagesUri)};
+      let currentPdfUrl = ${serializeForInlineScript(options.pdfUri)};
+      const workerUrl = ${serializeForInlineScript(options.pdfWorkerUri)};
+      const imageResourcesPath = ${serializeForInlineScript(options.pdfImagesUri)};
+      const cMapUrl = ${serializeForInlineScript(options.cMapUrl ?? '')};
+      const standardFontDataUrl = ${serializeForInlineScript(options.standardFontDataUrl ?? '')};
+      const wasmUrl = ${serializeForInlineScript(options.wasmUrl ?? '')};
+      const iccUrl = ${serializeForInlineScript(options.iccUrl ?? '')};
 
       const loading = document.getElementById('loading');
       const loadingText = document.getElementById('loadingText');
@@ -46,14 +56,51 @@ export function buildPdfViewerScript(
       const reloadBtn = document.getElementById('reloadBtn');
       const retryBtn = document.getElementById('retryBtn');
 
+      const NAMED_SCALES = new Set(['auto', 'page-actual', 'page-fit', 'page-height', 'page-width']);
+      const RESIZE_FIT_SCALES = new Set(['auto', 'page-fit', 'page-height', 'page-width']);
+
       const vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
       const viewerAbortController = new AbortController();
+      let eventBus = null;
+      let linkService = null;
+      let findController = null;
       let pdfDocument = null;
       let pdfViewer = null;
       let loadingTask = null;
       let pendingPasswordUpdate = null;
       let searchTimeout = null;
-      let loadCancelled = false;
+      let resizeTimeout = null;
+      let renderGuardTimeout = null;
+      let resizeObserver = null;
+      let workerBlobUrl = null;
+      let workerInitPromise = null;
+      let loadGeneration = 0;
+      let activeScaleMode = 'page-width';
+      let pendingScaleOnVisible = null;
+      let pendingRestoreState = null;
+      let lastContainerWidth = 0;
+      let lastDispatchedQuery = '';
+      let dataRequestSeq = 0;
+      const pendingDataRequests = new Map();
+
+      function isNamedScale(value) {
+        return typeof value === 'string' && NAMED_SCALES.has(value);
+      }
+
+      function normalizeScaleValue(value) {
+        if (isNamedScale(value)) {
+          return value;
+        }
+        const numeric = Number(value);
+        if (Number.isFinite(numeric) && numeric >= 0.1 && numeric <= 10) {
+          return String(numeric);
+        }
+        return 'page-width';
+      }
+
+      function hasLoadedDocument() {
+        return Boolean(pdfDocument && pdfViewer && pdfViewer.pagesCount > 0);
+      }
 
       function getStoredState() {
         return vscode?.getState?.() ?? {};
@@ -66,6 +113,13 @@ export function buildPdfViewerScript(
         vscode.setState({ ...getStoredState(), ...update });
       }
 
+      function clearRenderGuardTimeout() {
+        if (renderGuardTimeout) {
+          clearTimeout(renderGuardTimeout);
+          renderGuardTimeout = null;
+        }
+      }
+
       function showLoading(message) {
         loadingText.textContent = message;
         loading.hidden = false;
@@ -73,6 +127,7 @@ export function buildPdfViewerScript(
       }
 
       function hideLoading() {
+        clearRenderGuardTimeout();
         loading.hidden = true;
       }
 
@@ -107,12 +162,16 @@ export function buildPdfViewerScript(
         zoomInBtn.disabled = !enabled;
         fitWidthBtn.disabled = !enabled;
         searchInput.disabled = !enabled;
+        if (!enabled) {
+          searchPrevBtn.disabled = true;
+          searchNextBtn.disabled = true;
+        }
         updateNavigationControls();
       }
 
       function updateNavigationControls() {
         const pageCount = pdfViewer?.pagesCount ?? 0;
-        const currentPage = pdfViewer?.currentPageNumber ?? 1;
+        const currentPage = pageCount > 0 ? (pdfViewer?.currentPageNumber ?? 1) : 1;
         currentPageInput.value = String(currentPage);
         currentPageInput.max = String(Math.max(pageCount, 1));
         totalPagesSpan.textContent = pageCount ? String(pageCount) : '–';
@@ -122,17 +181,47 @@ export function buildPdfViewerScript(
 
       function updateZoomLevel(scale) {
         const normalizedScale = Number.isFinite(scale) ? scale : pdfViewer?.currentScale;
-        if (Number.isFinite(normalizedScale)) {
+        if (Number.isFinite(normalizedScale) && normalizedScale > 0) {
           zoomLevelSpan.textContent = Math.round(normalizedScale * 100) + '%';
         }
       }
 
-      function reloadViewer() {
-        if (vscode?.postMessage) {
-          vscode.postMessage({ type: 'reload' });
+      function applyScaleSafely(scaleValue) {
+        if (!hasLoadedDocument()) {
           return;
         }
-        window.location.reload();
+        const normalized = normalizeScaleValue(scaleValue);
+        activeScaleMode = normalized;
+
+        if (RESIZE_FIT_SCALES.has(normalized) && viewerContainer.clientWidth <= 0) {
+          pendingScaleOnVisible = normalized;
+          pdfViewer.currentScale = 1;
+          updateZoomLevel(1);
+          return;
+        }
+
+        pendingScaleOnVisible = null;
+        pdfViewer.currentScaleValue = normalized;
+        updateZoomLevel(pdfViewer.currentScale);
+      }
+
+      function captureViewState() {
+        const scrollHeight = Math.max(1, viewerContainer.scrollHeight);
+        return {
+          page: hasLoadedDocument() ? pdfViewer.currentPageNumber : Number(getStoredState()?.page) || 1,
+          scale: activeScaleMode || normalizeScaleValue(getStoredState()?.scale),
+          scrollRatioY: viewerContainer.scrollTop / scrollHeight,
+          scrollLeft: viewerContainer.scrollLeft,
+          searchQuery: searchInput.value,
+        };
+      }
+
+      function reloadViewer(forceFullReload) {
+        if (vscode?.postMessage) {
+          vscode.postMessage({ type: 'reload', force: Boolean(forceFullReload) });
+          return;
+        }
+        void loadDocument(currentPdfUrl, { preserveState: true });
       }
 
       function clearFind() {
@@ -140,8 +229,9 @@ export function buildPdfViewerScript(
           clearTimeout(searchTimeout);
           searchTimeout = null;
         }
-        if (pdfViewer?.findController) {
-          pdfViewer.eventBus.dispatch('findbarclose', { source: pdfViewer.findController });
+        lastDispatchedQuery = '';
+        if (pdfViewer?.findController && eventBus) {
+          eventBus.dispatch('findbarclose', { source: pdfViewer.findController });
         }
         searchInfo.textContent = '';
         searchPrevBtn.disabled = true;
@@ -150,12 +240,13 @@ export function buildPdfViewerScript(
 
       function dispatchFind(type, findPrevious) {
         const query = searchInput.value;
-        if (!pdfViewer?.findController || query.length === 0) {
+        if (!hasLoadedDocument() || !pdfViewer?.findController || !eventBus || query.length === 0) {
           clearFind();
           return;
         }
 
-        pdfViewer.eventBus.dispatch('find', {
+        lastDispatchedQuery = query;
+        eventBus.dispatch('find', {
           source: pdfViewer.findController,
           type,
           query,
@@ -197,25 +288,182 @@ export function buildPdfViewerScript(
         searchNextBtn.disabled = false;
       }
 
-      function bindViewerEvents(eventBus) {
-        eventBus.on('pagesinit', () => {
-          const savedState = getStoredState();
-          const savedScale = savedState?.scale;
-          pdfViewer.currentScaleValue =
-            typeof savedScale === 'string' && savedScale.length > 0 ? savedScale : 'page-width';
+      function decodeBase64ToBytes(base64) {
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      function requestPdfDataFromHost() {
+        if (!vscode?.postMessage) {
+          return Promise.reject(new Error('Host binary fallback is unavailable.'));
+        }
+
+        const requestId = 'pdf-' + (++dataRequestSeq);
+        return new Promise((resolve, reject) => {
+          const timeoutId = setTimeout(() => {
+            pendingDataRequests.delete(requestId);
+            reject(new Error('Timed out while reading PDF data from workspace.'));
+          }, 15000);
+
+          pendingDataRequests.set(requestId, {
+            resolve: (base64) => {
+              clearTimeout(timeoutId);
+              try {
+                resolve(decodeBase64ToBytes(base64));
+              } catch (decodeError) {
+                reject(decodeError);
+              }
+            },
+            reject: (err) => {
+              clearTimeout(timeoutId);
+              reject(err);
+            },
+          });
+
+          vscode.postMessage({ type: 'requestPdfData', requestId });
+        });
+      }
+
+      async function ensureWorkerConfigured() {
+        if (workerInitPromise) {
+          return await workerInitPromise;
+        }
+
+        workerInitPromise = (async () => {
+          try {
+            const response = await fetch(workerUrl);
+            if (response.ok) {
+              const source = await response.text();
+              if (source.length > 0) {
+                const blob = new Blob([source], { type: 'text/javascript' });
+                workerBlobUrl = URL.createObjectURL(blob);
+                globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = workerBlobUrl;
+                return;
+              }
+            }
+          } catch {
+            // Fall back to direct worker URL if fetch is blocked.
+          }
+
+          globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+        })();
+
+        return await workerInitPromise;
+      }
+
+      function buildDocumentParams(source) {
+        const params = {
+          ...source,
+          disableRange: true,
+          disableStream: true,
+        };
+        if (cMapUrl) {
+          params.cMapUrl = cMapUrl;
+          params.cMapPacked = true;
+        }
+        if (standardFontDataUrl) {
+          params.standardFontDataUrl = standardFontDataUrl;
+        }
+        if (wasmUrl) {
+          params.wasmUrl = wasmUrl;
+        }
+        if (iccUrl) {
+          params.iccUrl = iccUrl;
+        }
+        return params;
+      }
+
+      function shouldTryHostBinaryFallback(error) {
+        if (!vscode?.postMessage) {
+          return false;
+        }
+        const name = error?.name ?? '';
+        if (name === 'PasswordException' || name === 'InvalidPDFException') {
+          return false;
+        }
+        return true;
+      }
+
+      async function destroyActiveDocument() {
+        pendingPasswordUpdate = null;
+        clearRenderGuardTimeout();
+
+        const prevTask = loadingTask;
+        loadingTask = null;
+        const prevDoc = pdfDocument;
+        pdfDocument = null;
+
+        if (linkService) {
+          linkService.setDocument(null);
+        }
+        if (pdfViewer) {
+          pdfViewer.setDocument(null);
+        }
+
+        if (prevTask?.destroy) {
+          await prevTask.destroy().catch(() => undefined);
+        }
+        if (prevDoc?.destroy) {
+          await prevDoc.destroy().catch(() => undefined);
+        }
+      }
+
+      function bindViewerEvents(bus) {
+        bus.on('pagesinit', () => {
+          const restore = pendingRestoreState;
+          pendingRestoreState = null;
+
+          const savedState = restore ?? getStoredState();
+          const targetScale = normalizeScaleValue(savedState?.scale);
+          applyScaleSafely(targetScale);
 
           const savedPage = Number(savedState?.page);
           if (Number.isInteger(savedPage) && savedPage >= 1 && savedPage <= pdfViewer.pagesCount) {
             pdfViewer.currentPageNumber = savedPage;
           }
 
+          if (restore && Number.isFinite(restore.scrollRatioY) && restore.scrollRatioY > 0) {
+            requestAnimationFrame(() => {
+              const targetTop = Math.round(restore.scrollRatioY * viewerContainer.scrollHeight);
+              if (Number.isFinite(targetTop) && targetTop >= 0) {
+                viewerContainer.scrollTop = targetTop;
+              }
+              if (Number.isFinite(restore.scrollLeft)) {
+                viewerContainer.scrollLeft = restore.scrollLeft;
+              }
+            });
+          }
+
           setViewerControlsEnabled(true);
           updateNavigationControls();
           updateZoomLevel(pdfViewer.currentScale);
-          showLoading('Rendering PDF…');
+
+          if (pdfViewer.pagesCount === 0 || viewerElement.querySelector('canvas')) {
+            hideLoading();
+            viewerContainer.setAttribute('aria-busy', 'false');
+          } else {
+            showLoading('Rendering PDF…');
+            clearRenderGuardTimeout();
+            renderGuardTimeout = setTimeout(() => {
+              renderGuardTimeout = null;
+              if (hasLoadedDocument()) {
+                hideLoading();
+                viewerContainer.setAttribute('aria-busy', 'false');
+              }
+            }, 5000);
+          }
+
+          if (restore?.searchQuery && restore.searchQuery.length > 0) {
+            searchInput.value = restore.searchQuery;
+            dispatchFind('', false);
+          }
         });
 
-        eventBus.on('pagerendered', (event) => {
+        bus.on('pagerendered', (event) => {
           if (event?.error) {
             console.error('Unable to render PDF page', event.error);
             if (!viewerElement.querySelector('canvas')) {
@@ -227,28 +475,165 @@ export function buildPdfViewerScript(
           viewerContainer.setAttribute('aria-busy', 'false');
         });
 
-        eventBus.on('pagesloaded', (event) => {
+        bus.on('pagesloaded', (event) => {
           totalPagesSpan.textContent = String(event?.pagesCount ?? pdfViewer.pagesCount);
           updateNavigationControls();
         });
 
-        eventBus.on('pagechanging', (event) => {
+        bus.on('pagechanging', (event) => {
           updateNavigationControls();
-          storeState({ page: event.pageNumber });
+          if (Number.isInteger(event?.pageNumber)) {
+            storeState({ page: event.pageNumber });
+          }
         });
 
-        eventBus.on('scalechanging', (event) => {
-          updateZoomLevel(event.scale);
-          storeState({ scale: pdfViewer.currentScaleValue });
+        bus.on('scalechanging', (event) => {
+          updateZoomLevel(event?.scale);
+          if (!pendingScaleOnVisible && pdfViewer?.currentScaleValue) {
+            const currentVal = String(pdfViewer.currentScaleValue);
+            activeScaleMode = normalizeScaleValue(currentVal);
+            storeState({ scale: activeScaleMode });
+          }
         });
 
-        eventBus.on('updatefindmatchescount', (event) => {
+        bus.on('updatefindmatchescount', (event) => {
           updateFindStatus(undefined, event?.matchesCount);
         });
 
-        eventBus.on('updatefindcontrolstate', (event) => {
+        bus.on('updatefindcontrolstate', (event) => {
           updateFindStatus(event?.state, event?.matchesCount);
         });
+      }
+
+      async function openPdfSource(source, generation) {
+        const task = globalThis.pdfjsLib.getDocument(buildDocumentParams(source));
+        loadingTask = task;
+
+        task.onProgress = ({ loaded, total }) => {
+          if (generation !== loadGeneration) {
+            return;
+          }
+          if (total > 0) {
+            const percentage = Math.min(100, Math.round((loaded / total) * 100));
+            showLoading('Loading PDF… ' + percentage + '%');
+          }
+        };
+
+        task.onPassword = (updatePassword, reason) => {
+          if (generation !== loadGeneration) {
+            return;
+          }
+          pendingPasswordUpdate = updatePassword;
+          hideLoading();
+          errorPanel.hidden = true;
+          passwordPanel.hidden = false;
+          passwordMessage.textContent =
+            reason === globalThis.pdfjsLib.PasswordResponses.INCORRECT_PASSWORD
+              ? 'Incorrect password. Please try again.'
+              : 'Enter the password to open this PDF.';
+          passwordInput.value = '';
+          passwordInput.focus();
+        };
+
+        return await task.promise;
+      }
+
+      async function loadDocument(url, options) {
+        const generation = ++loadGeneration;
+        currentPdfUrl = url;
+
+        if (options?.preserveState && hasLoadedDocument()) {
+          pendingRestoreState = captureViewState();
+        } else {
+          pendingRestoreState = null;
+        }
+
+        try {
+          await destroyActiveDocument();
+          if (generation !== loadGeneration) {
+            return;
+          }
+
+          viewerContainer.setAttribute('aria-busy', 'true');
+          setViewerControlsEnabled(false);
+          errorPanel.hidden = true;
+          passwordPanel.hidden = true;
+          showLoading('Loading PDF…');
+
+          let doc = null;
+          try {
+            doc = await openPdfSource({ url }, generation);
+          } catch (primaryError) {
+            if (generation !== loadGeneration) {
+              return;
+            }
+            if (!shouldTryHostBinaryFallback(primaryError)) {
+              throw primaryError;
+            }
+            const bytes = await requestPdfDataFromHost();
+            if (generation !== loadGeneration) {
+              return;
+            }
+            doc = await openPdfSource({ data: bytes }, generation);
+          }
+
+          if (generation !== loadGeneration) {
+            await doc?.destroy?.().catch(() => undefined);
+            return;
+          }
+
+          pdfDocument = doc;
+          linkService.setDocument(pdfDocument);
+          pdfViewer.setDocument(pdfDocument);
+        } catch (error) {
+          if (generation === loadGeneration) {
+            console.error('Unable to load PDF', error);
+            showError(error);
+          }
+        }
+      }
+
+      function setupResizeObserver() {
+        if (typeof ResizeObserver !== 'function') {
+          return;
+        }
+
+        lastContainerWidth = viewerContainer.clientWidth;
+        resizeObserver = new ResizeObserver(() => {
+          const width = viewerContainer.clientWidth;
+          if (width <= 0) {
+            return;
+          }
+
+          if (pendingScaleOnVisible && hasLoadedDocument()) {
+            const pendingScale = pendingScaleOnVisible;
+            pendingScaleOnVisible = null;
+            lastContainerWidth = width;
+            applyScaleSafely(pendingScale);
+            return;
+          }
+
+          if (width === lastContainerWidth) {
+            return;
+          }
+          lastContainerWidth = width;
+
+          if (!hasLoadedDocument() || !RESIZE_FIT_SCALES.has(activeScaleMode)) {
+            return;
+          }
+
+          if (resizeTimeout) {
+            clearTimeout(resizeTimeout);
+          }
+          resizeTimeout = setTimeout(() => {
+            resizeTimeout = null;
+            if (hasLoadedDocument() && RESIZE_FIT_SCALES.has(activeScaleMode) && viewerContainer.clientWidth > 0) {
+              pdfViewer.currentScaleValue = activeScaleMode;
+            }
+          }, 100);
+        });
+
+        resizeObserver.observe(viewerContainer);
       }
 
       async function initialize() {
@@ -257,16 +642,17 @@ export function buildPdfViewerScript(
             throw new Error('The bundled PDF viewer failed to initialize.');
           }
 
+          await ensureWorkerConfigured();
+
           const { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } =
             globalThis.pdfjsViewer;
-          globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
-          const eventBus = new EventBus();
-          const linkService = new PDFLinkService({
+          eventBus = new EventBus();
+          linkService = new PDFLinkService({
             eventBus,
             externalLinkTarget: LinkTarget.BLANK,
           });
-          const findController = new PDFFindController({
+          findController = new PDFFindController({
             eventBus,
             linkService,
             updateMatchesCountOnProgress: true,
@@ -279,63 +665,101 @@ export function buildPdfViewerScript(
             linkService,
             findController,
             imageResourcesPath,
-            annotationMode: globalThis.pdfjsLib.AnnotationMode?.ENABLE ?? 1,
+            removePageBorders: true,
+            annotationMode: globalThis.pdfjsLib.AnnotationMode?.ENABLE_FORMS ?? 2,
             enableAutoLinking: true,
             abortSignal: viewerAbortController.signal,
           });
           linkService.setViewer(pdfViewer);
           bindViewerEvents(eventBus);
+          setupResizeObserver();
 
-          viewerContainer.setAttribute('aria-busy', 'true');
-          setViewerControlsEnabled(false);
-          showLoading('Loading PDF…');
-
-          loadingTask = globalThis.pdfjsLib.getDocument({ url: pdfUrl });
-          loadingTask.onProgress = ({ loaded, total }) => {
-            if (total > 0) {
-              const percentage = Math.min(100, Math.round((loaded / total) * 100));
-              showLoading('Loading PDF… ' + percentage + '%');
-            }
-          };
-          loadingTask.onPassword = (updatePassword, reason) => {
-            pendingPasswordUpdate = updatePassword;
-            hideLoading();
-            errorPanel.hidden = true;
-            passwordPanel.hidden = false;
-            passwordMessage.textContent =
-              reason === globalThis.pdfjsLib.PasswordResponses.INCORRECT_PASSWORD
-                ? 'Incorrect password. Please try again.'
-                : 'Enter the password to open this PDF.';
-            passwordInput.value = '';
-            passwordInput.focus();
-          };
-
-          pdfDocument = await loadingTask.promise;
-          if (loadCancelled) {
-            return;
-          }
-          linkService.setDocument(pdfDocument);
-          pdfViewer.setDocument(pdfDocument);
+          vscode?.postMessage?.({ type: 'ready' });
+          await loadDocument(currentPdfUrl, { preserveState: false });
         } catch (error) {
-          if (!loadCancelled) {
-            console.error('Unable to load PDF', error);
-            showError(error);
-          }
+          console.error('Unable to initialize PDF viewer', error);
+          showError(error);
         }
       }
 
-      prevBtn.addEventListener('click', () => pdfViewer?.previousPage());
-      nextBtn.addEventListener('click', () => pdfViewer?.nextPage());
-      zoomInBtn.addEventListener('click', () => pdfViewer?.increaseScale());
-      zoomOutBtn.addEventListener('click', () => pdfViewer?.decreaseScale());
-      fitWidthBtn.addEventListener('click', () => {
-        if (pdfViewer) {
-          pdfViewer.currentScaleValue = 'page-width';
+      window.addEventListener('message', (event) => {
+        const message = event?.data;
+        if (!message || typeof message !== 'object') {
+          return;
+        }
+
+        if (message.type === 'reloadPdf' && typeof message.pdfUri === 'string') {
+          void loadDocument(message.pdfUri, { preserveState: true });
+          return;
+        }
+
+        if (message.type === 'fileDeleted') {
+          loadGeneration += 1;
+          void destroyActiveDocument();
+          setViewerControlsEnabled(false);
+          showError(new Error('The PDF file was deleted or moved.'));
+          return;
+        }
+
+        if (message.type === 'pdfData' && typeof message.requestId === 'string') {
+          const pending = pendingDataRequests.get(message.requestId);
+          if (pending) {
+            pendingDataRequests.delete(message.requestId);
+            pending.resolve(String(message.data ?? ''));
+          }
+          return;
+        }
+
+        if (message.type === 'pdfDataError' && typeof message.requestId === 'string') {
+          const pending = pendingDataRequests.get(message.requestId);
+          if (pending) {
+            pendingDataRequests.delete(message.requestId);
+            pending.reject(new Error(String(message.message || 'Failed to read PDF file.')));
+          }
         }
       });
 
+      viewerElement.addEventListener('click', (event) => {
+        if (!vscode?.postMessage) {
+          return;
+        }
+        const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
+        if (!target) {
+          return;
+        }
+        const href = target.getAttribute('href') ?? '';
+        if (/^(https?:|mailto:)/i.test(href)) {
+          event.preventDefault();
+          vscode.postMessage({ type: 'openExternal', url: href });
+        }
+      });
+
+      prevBtn.addEventListener('click', () => {
+        if (hasLoadedDocument()) {
+          pdfViewer.previousPage();
+        }
+      });
+      nextBtn.addEventListener('click', () => {
+        if (hasLoadedDocument()) {
+          pdfViewer.nextPage();
+        }
+      });
+      zoomInBtn.addEventListener('click', () => {
+        if (hasLoadedDocument()) {
+          pdfViewer.increaseScale();
+        }
+      });
+      zoomOutBtn.addEventListener('click', () => {
+        if (hasLoadedDocument()) {
+          pdfViewer.decreaseScale();
+        }
+      });
+      fitWidthBtn.addEventListener('click', () => {
+        applyScaleSafely('page-width');
+      });
+
       currentPageInput.addEventListener('change', () => {
-        if (!pdfViewer) {
+        if (!hasLoadedDocument()) {
           return;
         }
         const requestedPage = Number.parseInt(currentPageInput.value, 10);
@@ -352,6 +776,7 @@ export function buildPdfViewerScript(
       searchInput.addEventListener('input', () => {
         if (searchTimeout) {
           clearTimeout(searchTimeout);
+          searchTimeout = null;
         }
         if (searchInput.value.length === 0) {
           clearFind();
@@ -359,14 +784,19 @@ export function buildPdfViewerScript(
         }
         searchTimeout = setTimeout(() => {
           searchTimeout = null;
-          dispatchFind(null, false);
+          dispatchFind('', false);
         }, 250);
       });
 
       searchInput.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
-          dispatchFind('again', event.shiftKey);
+          const hasPendingQuery = Boolean(searchTimeout) || searchInput.value !== lastDispatchedQuery;
+          if (searchTimeout) {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+          }
+          dispatchFind(hasPendingQuery ? '' : 'again', event.shiftKey);
         } else if (event.key === 'Escape') {
           searchInput.value = '';
           clearFind();
@@ -376,8 +806,8 @@ export function buildPdfViewerScript(
 
       searchNextBtn.addEventListener('click', () => dispatchFind('again', false));
       searchPrevBtn.addEventListener('click', () => dispatchFind('again', true));
-      reloadBtn.addEventListener('click', reloadViewer);
-      retryBtn.addEventListener('click', reloadViewer);
+      reloadBtn.addEventListener('click', () => reloadViewer(false));
+      retryBtn.addEventListener('click', () => reloadViewer(false));
 
       passwordForm.addEventListener('submit', (event) => {
         event.preventDefault();
@@ -393,10 +823,9 @@ export function buildPdfViewerScript(
 
       passwordCancel.addEventListener('click', () => {
         pendingPasswordUpdate = null;
-        loadCancelled = true;
+        loadGeneration += 1;
         passwordPanel.hidden = true;
-        const destroyPromise = loadingTask?.destroy?.();
-        destroyPromise?.catch?.(() => undefined);
+        void destroyActiveDocument();
         showError(new Error('Password entry was cancelled.'));
       });
 
@@ -405,28 +834,39 @@ export function buildPdfViewerScript(
         if (!commandModifier) {
           return;
         }
-        if (event.key.toLowerCase() === 'f') {
+        const key = event.key.toLowerCase();
+        if (key === 'f') {
+          if (!hasLoadedDocument()) {
+            return;
+          }
           event.preventDefault();
           searchInput.focus();
           searchInput.select();
         } else if (event.key === '+' || event.key === '=') {
-          event.preventDefault();
-          pdfViewer?.increaseScale();
-        } else if (event.key === '-') {
-          event.preventDefault();
-          pdfViewer?.decreaseScale();
-        } else if (event.key === '0') {
-          event.preventDefault();
-          if (pdfViewer) {
-            pdfViewer.currentScaleValue = 'page-width';
+          if (!hasLoadedDocument()) {
+            return;
           }
+          event.preventDefault();
+          pdfViewer.increaseScale();
+        } else if (event.key === '-') {
+          if (!hasLoadedDocument()) {
+            return;
+          }
+          event.preventDefault();
+          pdfViewer.decreaseScale();
+        } else if (event.key === '0') {
+          if (!hasLoadedDocument()) {
+            return;
+          }
+          event.preventDefault();
+          applyScaleSafely('page-width');
         }
       });
 
       viewerContainer.addEventListener(
         'wheel',
         (event) => {
-          if ((!event.ctrlKey && !event.metaKey) || !pdfViewer) {
+          if ((!event.ctrlKey && !event.metaKey) || !hasLoadedDocument()) {
             return;
           }
           event.preventDefault();
@@ -440,12 +880,21 @@ export function buildPdfViewerScript(
       );
 
       window.addEventListener('beforeunload', () => {
+        loadGeneration += 1;
         viewerAbortController.abort();
+        resizeObserver?.disconnect();
+        clearRenderGuardTimeout();
         if (searchTimeout) {
           clearTimeout(searchTimeout);
         }
-        const destroyPromise = loadingTask?.destroy?.();
-        destroyPromise?.catch?.(() => undefined);
+        if (resizeTimeout) {
+          clearTimeout(resizeTimeout);
+        }
+        if (workerBlobUrl) {
+          URL.revokeObjectURL(workerBlobUrl);
+          workerBlobUrl = null;
+        }
+        void destroyActiveDocument();
       });
 
       void initialize();

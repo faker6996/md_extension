@@ -58,7 +58,9 @@ export async function loadImageBuffer(src: string, baseDir: string): Promise<Buf
 
   if (/^https?:\/\//i.test(src)) {
     try {
-      const response = await fetch(src);
+      const response = await fetch(src, {
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!response.ok) {
         return null;
       }
@@ -88,6 +90,44 @@ export async function loadImageBuffer(src: string, baseDir: string): Promise<Buf
   } catch {
     return null;
   }
+}
+
+export function isSupportedDocxImageBuffer(buffer: Buffer): boolean {
+  if (buffer.length < 4) {
+    return false;
+  }
+
+  // PNG: 89 50 4E 47
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return true;
+  }
+
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return true;
+  }
+
+  // GIF: 47 49 46 38 ("GIF8")
+  if (
+    buffer[0] === 0x47 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x38
+  ) {
+    return true;
+  }
+
+  // BMP: 42 4D ("BM")
+  if (buffer[0] === 0x42 && buffer[1] === 0x4d) {
+    return true;
+  }
+
+  return false;
 }
 
 export function getImageDimensions(buffer: Buffer): { width: number; height: number } | null {

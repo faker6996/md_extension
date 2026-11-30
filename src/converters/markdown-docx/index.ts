@@ -1,4 +1,4 @@
-import { getImageDimensions } from './media';
+import { getImageDimensions, isSupportedDocxImageBuffer } from './media';
 import { parseInlineMarkdownSegments } from './inline';
 import { parseMarkdownBlocks } from './parser';
 
@@ -9,4 +9,5 @@ export const markdownConverterTestUtils = {
   parseMarkdownBlocks,
   parseInlineMarkdownSegments,
   getImageDimensions,
+  isSupportedDocxImageBuffer,
 };

@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import puppeteer, { Browser } from 'puppeteer-core';
 import {
   AlignmentType,
   BorderStyle,
@@ -16,7 +15,12 @@ import {
 import { findChromePath } from '../chrome-path';
 import { encodeDiagramMarker, renderDiagramToPngBuffer } from './diagram';
 import { getHeadingLevel, processInlineMarkdown } from './inline';
-import { getImageDimensions, loadImageBuffer, scaleToMaxWidth } from './media';
+import {
+  getImageDimensions,
+  isSupportedDocxImageBuffer,
+  loadImageBuffer,
+  scaleToMaxWidth,
+} from './media';
 import { parseMarkdownBlocks } from './parser';
 import type { DocxOptions, HorizontalAlignment } from './types';
 
@@ -45,25 +49,9 @@ export async function markdownToDocx(
   const hasDiagrams = blocks.some(
     (block) => block.type === 'diagram' && Boolean(block.content && block.diagramType)
   );
+  const canRenderDiagrams = hasDiagrams && Boolean(findChromePath(options.browserExecutablePath));
 
-  let diagramBrowser: Browser | null = null;
-  let canRenderDiagrams = hasDiagrams;
-
-  if (hasDiagrams) {
-    const chromePath = findChromePath(options.browserExecutablePath);
-    if (chromePath) {
-      diagramBrowser = await puppeteer.launch({
-        executablePath: chromePath,
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu'],
-      });
-    } else {
-      canRenderDiagrams = false;
-    }
-  }
-
-  try {
-    for (const block of blocks) {
+  for (const block of blocks) {
       switch (block.type) {
         case 'heading':
           children.push(
@@ -106,7 +94,6 @@ export async function markdownToDocx(
               const image = await renderDiagramToPngBuffer(
                 block.diagramType,
                 block.content,
-                diagramBrowser ?? undefined,
                 options.browserExecutablePath,
                 options.plantUmlServerUrl
               );
@@ -245,7 +232,7 @@ export async function markdownToDocx(
         case 'image':
           if (block.src) {
             const imageBuffer = await loadImageBuffer(block.src, options.baseDir);
-            if (imageBuffer) {
+            if (imageBuffer && isSupportedDocxImageBuffer(imageBuffer)) {
               try {
                 const dimensions = getImageDimensions(imageBuffer) ?? { width: 400, height: 300 };
                 const scaled = scaleToMaxWidth(dimensions.width, dimensions.height, 600);
@@ -282,11 +269,6 @@ export async function markdownToDocx(
           break;
       }
     }
-  } finally {
-    if (diagramBrowser) {
-      await diagramBrowser.close();
-    }
-  }
 
   const doc = new Document({
     styles: {

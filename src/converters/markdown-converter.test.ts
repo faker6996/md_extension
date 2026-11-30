@@ -656,3 +656,35 @@ void test(
     }
   }
 );
+
+void test('isSupportedDocxImageBuffer accepts raster images and rejects SVG payloads', () => {
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const jpegHeader = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  const gifHeader = Buffer.from('GIF89a', 'ascii');
+  const bmpHeader = Buffer.from('BM\x00\x00', 'binary');
+  const svgPayload = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'utf-8');
+
+  assert.equal(markdownConverterTestUtils.isSupportedDocxImageBuffer(pngHeader), true);
+  assert.equal(markdownConverterTestUtils.isSupportedDocxImageBuffer(jpegHeader), true);
+  assert.equal(markdownConverterTestUtils.isSupportedDocxImageBuffer(gifHeader), true);
+  assert.equal(markdownConverterTestUtils.isSupportedDocxImageBuffer(bmpHeader), true);
+  assert.equal(markdownConverterTestUtils.isSupportedDocxImageBuffer(svgPayload), false);
+});
+
+void test('markdownToHtml renders KaTeX math expressions to structured KaTeX markup', () => {
+  const html = markdownToHtml('Inline $E = mc^2$ and block:\n\n$$\\int_0^1 x^2 dx$$', '/tmp/project', [], false, {
+    allowRawHtml: false,
+  });
+
+  assert.match(html, /class="katex"/);
+  assert.match(html, /class="katex-html"/);
+  assert.doesNotMatch(html, /auto-render\.min\.js/);
+});
+
+void test('markdownToHtml encodes base href safely for directories with spaces and hash characters', () => {
+  const html = markdownToHtml('# Hello', '/tmp/my docs/project #1', [], false, {
+    allowRawHtml: false,
+  });
+
+  assert.match(html, /<base href="file:\/\/\/tmp\/my%20docs\/project%20%231\/">/);
+});

@@ -9,6 +9,10 @@ export interface PdfViewerHtmlOptions {
   pdfViewerUri: string;
   pdfViewerCssUri: string;
   pdfImagesUri: string;
+  cMapUrl?: string;
+  standardFontDataUrl?: string;
+  wasmUrl?: string;
+  iccUrl?: string;
   cspSource: string;
   nonce: string;
 }
@@ -23,20 +27,24 @@ function escapeHtml(value: string): string {
 }
 
 export function buildPdfViewerHtml(options: PdfViewerHtmlOptions): string {
-  const scriptContent = buildPdfViewerScript(
-    options.pdfUri,
-    options.pdfWorkerUri,
-    options.pdfImagesUri
-  );
+  const scriptContent = buildPdfViewerScript({
+    pdfUri: options.pdfUri,
+    pdfWorkerUri: options.pdfWorkerUri,
+    pdfImagesUri: options.pdfImagesUri,
+    cMapUrl: options.cMapUrl ?? '',
+    standardFontDataUrl: options.standardFontDataUrl ?? '',
+    wasmUrl: options.wasmUrl ?? '',
+    iccUrl: options.iccUrl ?? '',
+  });
   const title = escapeHtml(options.fileName);
   const nonce = escapeHtml(options.nonce);
   const csp = [
     "default-src 'none'",
-    `script-src ${options.cspSource} 'nonce-${options.nonce}'`,
-    `style-src ${options.cspSource} 'nonce-${options.nonce}'`,
+    `script-src ${options.cspSource} 'nonce-${options.nonce}' blob: 'wasm-unsafe-eval'`,
+    `style-src ${options.cspSource} 'unsafe-inline'`,
     `img-src ${options.cspSource} data: blob:`,
-    `font-src ${options.cspSource} data:`,
-    `connect-src ${options.cspSource}`,
+    `font-src ${options.cspSource} data: blob:`,
+    `connect-src ${options.cspSource} blob: data:`,
     `worker-src ${options.cspSource} blob:`,
     "object-src 'none'",
     "frame-src 'none'",
@@ -80,7 +88,7 @@ ${viewerStyles}
 
     <div class="search-box" role="search">
       <label class="sr-only" for="searchInput">Search in PDF</label>
-      <input type="search" id="searchInput" placeholder="Search in PDF…" autocomplete="off">
+      <input type="search" id="searchInput" placeholder="Search in PDF…" autocomplete="off" disabled>
       <button id="searchPrev" type="button" disabled aria-label="Previous search result">↑</button>
       <button id="searchNext" type="button" disabled aria-label="Next search result">↓</button>
       <span class="search-info" id="searchInfo" aria-live="polite"></span>

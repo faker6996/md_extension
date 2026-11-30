@@ -14,6 +14,25 @@ import {
   showSaveDialog,
 } from './shared';
 
+function resolveDocxInputUri(resourceUri?: vscode.Uri): vscode.Uri | undefined {
+  if (resourceUri && isDocxFile(resourceUri)) {
+    return resourceUri;
+  }
+
+  const activeInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  if (
+    activeInput &&
+    typeof activeInput === 'object' &&
+    'uri' in activeInput &&
+    activeInput.uri instanceof vscode.Uri &&
+    isDocxFile(activeInput.uri)
+  ) {
+    return activeInput.uri;
+  }
+
+  return undefined;
+}
+
 function showSuccessMessage(outputPath: string): void {
   void vscode.window.showInformationMessage(`Successfully converted to: ${outputPath}`);
 }
@@ -28,8 +47,8 @@ export async function exportDocxToPdf(resourceUri?: vscode.Uri): Promise<void> {
     return;
   }
 
-  const inputUri: vscode.Uri | undefined = resourceUri;
-  if (!inputUri || !isDocxFile(inputUri)) {
+  const inputUri = resolveDocxInputUri(resourceUri);
+  if (!inputUri) {
     void vscode.window.showErrorMessage('Please select a DOCX file to convert.');
     return;
   }
@@ -88,8 +107,8 @@ export async function convertDocxToMd(resourceUri?: vscode.Uri): Promise<void> {
   logLine(`--- DOCX to Markdown @ ${new Date().toISOString()} ---`);
 
   const config = getConfig();
-  const inputUri: vscode.Uri | undefined = resourceUri;
-  if (!inputUri || !isDocxFile(inputUri)) {
+  const inputUri = resolveDocxInputUri(resourceUri);
+  if (!inputUri) {
     void vscode.window.showErrorMessage('Please select a DOCX file to convert.');
     return;
   }

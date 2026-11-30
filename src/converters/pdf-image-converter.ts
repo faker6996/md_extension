@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import puppeteer, { Browser, Page, PaperFormat } from 'puppeteer-core';
 import { findChromePath } from './chrome-path';
 
@@ -23,6 +25,7 @@ export interface ImageOptions {
 }
 
 const BROWSER_IDLE_TIMEOUT_MS = 15_000;
+const PAGE_CONTENT_TIMEOUT_MS = 15_000;
 
 let sharedBrowserPromise: Promise<Browser> | null = null;
 let sharedBrowserPath: string | null = null;
@@ -64,7 +67,11 @@ async function getSharedBrowser(chromePath: string): Promise<Browser> {
   }
 
   if (sharedBrowserPromise && sharedBrowserPath === chromePath) {
-    return await sharedBrowserPromise;
+    const existingBrowser = await sharedBrowserPromise.catch(() => null);
+    if (existingBrowser && existingBrowser.isConnected()) {
+      return existingBrowser;
+    }
+    resetSharedBrowserState();
   }
 
   if (sharedBrowserPromise && sharedBrowserPath !== chromePath) {
@@ -79,15 +86,22 @@ async function getSharedBrowser(chromePath: string): Promise<Browser> {
   sharedBrowserPath = chromePath;
   const browserSerial = ++sharedBrowserSerialCounter;
   currentSharedBrowserSerial = browserSerial;
-  sharedBrowserPromise = puppeteer.launch(buildLaunchOptions(chromePath)).then((browser) => {
-    browser.once('disconnected', () => {
-      resetSharedBrowserState();
+  sharedBrowserPromise = puppeteer
+    .launch(buildLaunchOptions(chromePath))
+    .then((browser) => {
+      browser.once('disconnected', () => {
+        if (currentSharedBrowserSerial === browserSerial) {
+          resetSharedBrowserState();
+        }
+      });
+      return browser;
+    })
+    .catch((error: unknown) => {
+      if (currentSharedBrowserSerial === browserSerial) {
+        resetSharedBrowserState();
+      }
+      throw error;
     });
-    return browser;
-  }).catch((error: unknown) => {
-    resetSharedBrowserState();
-    throw error;
-  });
 
   return await sharedBrowserPromise;
 }
@@ -133,7 +147,9 @@ function releaseSharedBrowser(browser: Browser): void {
   scheduleSharedBrowserClose();
 }
 
-async function createExportPage(browserExecutablePath?: string): Promise<{ browser: Browser; page: Page }> {
+async function createExportPage(
+  browserExecutablePath?: string
+): Promise<{ browser: Browser; page: Page }> {
   const chromePath = findChromePath(browserExecutablePath);
 
   if (!chromePath) {
@@ -160,6 +176,18 @@ async function closeExportPage(browser: Browser, page: Page): Promise<void> {
     }
   } finally {
     releaseSharedBrowser(browser);
+  }
+}
+
+export async function withSharedExportPage<T>(
+  browserExecutablePath: string | undefined,
+  callback: (page: Page) => Promise<T>
+): Promise<T> {
+  const { browser, page } = await createExportPage(browserExecutablePath);
+  try {
+    return await callback(page);
+  } finally {
+    await closeExportPage(browser, page);
   }
 }
 
@@ -196,6 +224,22 @@ export function getSharedExportBrowserState(): {
   };
 }
 
+async function setPageContentResilient(page: Page, html: string): Promise<void> {
+  try {
+    await page.setContent(html, {
+      waitUntil: 'networkidle0',
+      timeout: PAGE_CONTENT_TIMEOUT_MS,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/timeout/i.test(message)) {
+      throw error;
+    }
+    // If an external image or CDN resource stalls (e.g. offline mode),
+    // continue exporting with whatever assets finished loading.
+  }
+}
+
 async function waitForMermaidRender(page: Page, timeoutMs: number = 10000): Promise<void> {
   try {
     await page.waitForFunction(
@@ -217,24 +261,45 @@ async function waitForMermaidRender(page: Page, timeoutMs: number = 10000): Prom
   }
 }
 
+async function writeOutputAtomically(
+  outputPath: string,
+  writer: (targetPath: string) => Promise<void>
+): Promise<void> {
+  const outputDir = path.dirname(outputPath);
+  const ext = path.extname(outputPath);
+  const baseName = path.basename(outputPath, ext);
+  const tempPath = path.join(
+    outputDir,
+    `.${baseName}.${process.pid}.${Date.now()}.mdx-tmp${ext}`
+  );
+
+  try {
+    await writer(tempPath);
+    try {
+      await fs.promises.rename(tempPath, outputPath);
+    } catch (renameError) {
+      const code = (renameError as NodeJS.ErrnoException).code;
+      if (code === 'EXDEV' || code === 'EPERM' || code === 'EBUSY') {
+        await fs.promises.copyFile(tempPath, outputPath);
+        await fs.promises.unlink(tempPath).catch(() => undefined);
+      } else {
+        throw renameError;
+      }
+    }
+  } catch (error) {
+    await fs.promises.unlink(tempPath).catch(() => undefined);
+    throw error;
+  }
+}
+
 // Convert HTML to PDF using Puppeteer
 export async function htmlToPdf(
   html: string,
   outputPath: string,
   options: PdfOptions
 ): Promise<void> {
-  let browser: Browser | null = null;
-  let page: Page | null = null;
-
-  try {
-    const resources = await createExportPage(options.browserExecutablePath);
-    browser = resources.browser;
-    page = resources.page;
-
-    await page.setContent(html, {
-      waitUntil: 'networkidle0',
-    });
-
+  await withSharedExportPage(options.browserExecutablePath, async (page) => {
+    await setPageContentResilient(page, html);
     await waitForMermaidRender(page);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -256,26 +321,24 @@ export async function htmlToPdf(
       .replace(/%%ISO-TIME%%/g, isoTime)
       .replace(/%%ISO-DATETIME%%/g, isoDateTime);
 
-    await page.pdf({
-      path: outputPath,
-      format: options.format,
-      landscape: options.landscape ?? false,
-      margin: {
-        top: options.displayHeaderFooter ? '25mm' : options.margin,
-        right: options.margin,
-        bottom: options.displayHeaderFooter ? '20mm' : options.margin,
-        left: options.margin,
-      },
-      printBackground: true,
-      displayHeaderFooter: options.displayHeaderFooter ?? false,
-      headerTemplate: headerTemplate,
-      footerTemplate: footerTemplate,
+    await writeOutputAtomically(outputPath, async (tempPath) => {
+      await page.pdf({
+        path: tempPath,
+        format: options.format,
+        landscape: options.landscape ?? false,
+        margin: {
+          top: options.displayHeaderFooter ? '25mm' : options.margin,
+          right: options.margin,
+          bottom: options.displayHeaderFooter ? '20mm' : options.margin,
+          left: options.margin,
+        },
+        printBackground: true,
+        displayHeaderFooter: options.displayHeaderFooter ?? false,
+        headerTemplate,
+        footerTemplate,
+      });
     });
-  } finally {
-    if (browser && page) {
-      await closeExportPage(browser, page);
-    }
-  }
+  });
 }
 
 // Convert HTML to Image (PNG/JPEG) using Puppeteer
@@ -284,31 +347,19 @@ export async function htmlToImage(
   outputPath: string,
   options: ImageOptions
 ): Promise<void> {
-  let browser: Browser | null = null;
-  let page: Page | null = null;
-
-  try {
-    const resources = await createExportPage(options.browserExecutablePath);
-    browser = resources.browser;
-    page = resources.page;
+  await withSharedExportPage(options.browserExecutablePath, async (page) => {
     await page.setViewport({ width: 1200, height: 800 });
-
-    await page.setContent(html, {
-      waitUntil: 'networkidle0',
-    });
-
+    await setPageContentResilient(page, html);
     await waitForMermaidRender(page);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    await page.screenshot({
-      path: outputPath,
-      type: options.type,
-      quality: options.type === 'jpeg' ? (options.quality ?? 90) : undefined,
-      fullPage: options.fullPage ?? true,
+    await writeOutputAtomically(outputPath, async (tempPath) => {
+      await page.screenshot({
+        path: tempPath,
+        type: options.type,
+        quality: options.type === 'jpeg' ? (options.quality ?? 90) : undefined,
+        fullPage: options.fullPage ?? true,
+      });
     });
-  } finally {
-    if (browser && page) {
-      await closeExportPage(browser, page);
-    }
-  }
+  });
 }
