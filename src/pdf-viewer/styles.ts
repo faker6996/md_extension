@@ -12,6 +12,8 @@ export const viewerStyles = `
 
   .toolbar,
   .toolbar *,
+  .outline-sidebar,
+  .outline-sidebar *,
   .message-panel,
   .message-panel *,
   .loading-overlay,
@@ -71,6 +73,12 @@ export const viewerStyles = `
   .viewer-container:focus-visible {
     outline: 1px solid var(--vscode-focusBorder, #007fd4);
     outline-offset: 1px;
+  }
+
+  .toolbar button[aria-pressed="true"],
+  .toolbar button[aria-expanded="true"] {
+    border-color: var(--vscode-focusBorder, #007fd4);
+    background: var(--vscode-button-hoverBackground, #1177bb);
   }
 
   .toolbar button:disabled,
@@ -162,11 +170,87 @@ export const viewerStyles = `
     white-space: nowrap;
   }
 
-  .reload-button {
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin-left: auto;
   }
 
   .viewer-shell {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .outline-sidebar {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 240px;
+    max-width: 45%;
+    min-width: 180px;
+    border-right: 1px solid var(--vscode-panel-border, #3c3c3c);
+    background: var(--vscode-sideBar-background, #252526);
+    color: var(--vscode-sideBar-foreground, var(--vscode-foreground, #cccccc));
+    overflow: hidden;
+  }
+
+  .outline-header {
+    padding: 8px 12px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c);
+    color: var(--vscode-descriptionForeground, #cccccc);
+  }
+
+  .outline-tree {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 6px 4px;
+  }
+
+  .outline-list {
+    list-style: none;
+    margin: 0;
+    padding-left: 12px;
+  }
+
+  .outline-tree > .outline-list {
+    padding-left: 0;
+  }
+
+  .outline-link {
+    display: block;
+    width: 100%;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .outline-link:hover {
+    background: var(--vscode-list-hoverBackground, rgba(127, 127, 127, 0.2));
+  }
+
+  .outline-empty {
+    padding: 12px;
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground, #999999);
+  }
+
+  .viewer-stage {
     position: relative;
     flex: 1 1 auto;
     min-width: 0;
@@ -179,6 +263,10 @@ export const viewerStyles = `
     overflow: auto;
     background: var(--vscode-editor-background, #1e1e1e);
     scrollbar-color: var(--vscode-scrollbarSlider-background, #79797966) transparent;
+  }
+
+  .viewer-container.dark-reading .pdfViewer .page canvas {
+    filter: invert(0.88) hue-rotate(180deg);
   }
 
   .pdfViewer {
@@ -300,8 +388,12 @@ export const viewerStyles = `
       width: auto;
     }
 
-    .reload-button {
+    .toolbar-actions {
       order: 4;
+    }
+
+    .outline-sidebar {
+      flex-basis: 190px;
     }
   }
 

@@ -1,4 +1,5 @@
-import type { HorizontalAlignment, MarkdownBlock } from './types';
+import { stripYamlFrontmatter } from '../markdown-converter';
+import type { HorizontalAlignment, MarkdownBlock, MarkdownListItem } from './types';
 
 function parseMarkdownTableRow(line: string): string[] {
   let normalized = line.trim();
@@ -28,7 +29,8 @@ function currentAlignment(stack: HorizontalAlignment[]): HorizontalAlignment | u
 
 export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
-  const lines = content.split('\n');
+  const normalizedContent = stripYamlFrontmatter(content, false);
+  const lines = normalizedContent.split('\n');
   const alignmentStack: HorizontalAlignment[] = [];
   let i = 0;
 
@@ -128,39 +130,66 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
         quoteLines.push(lines[i].replace(/^>\s?/, ''));
         i++;
       }
-      blocks.push({
-        type: 'blockquote',
-        content: quoteLines.join('\n'),
-        alignment: currentAlignment(alignmentStack),
-      });
+      const calloutHeader = quoteLines[0]?.trim().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$/i);
+      if (calloutHeader) {
+        const calloutType = calloutHeader[1].toLowerCase() as NonNullable<
+          MarkdownBlock['calloutType']
+        >;
+        blocks.push({
+          type: 'callout',
+          calloutType,
+          content: quoteLines.slice(1).join('\n').trim(),
+          alignment: currentAlignment(alignmentStack),
+        });
+      } else {
+        blocks.push({
+          type: 'blockquote',
+          content: quoteLines.join('\n'),
+          alignment: currentAlignment(alignmentStack),
+        });
+      }
       continue;
     }
 
-    if (/^[-*+]\s/.test(line)) {
+    const listLinePattern = /^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/;
+    if (listLinePattern.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*+]\s/.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*+]\s/, ''));
-        i++;
-      }
-      blocks.push({
-        type: 'list',
-        items,
-        ordered: false,
-        alignment: currentAlignment(alignmentStack),
-      });
-      continue;
-    }
+      const listItems: MarkdownListItem[] = [];
+      let rootOrdered = false;
 
-    if (/^\d+\.\s/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s/, ''));
+      while (i < lines.length) {
+        const listMatch = lines[i].match(listLinePattern);
+        if (!listMatch) {
+          break;
+        }
+        const indentSpaces = listMatch[1].replace(/\t/g, '  ').length;
+        const level = Math.floor(indentSpaces / 2);
+        const isOrdered = Boolean(listMatch[3]);
+        if (listItems.length === 0) {
+          rootOrdered = isOrdered;
+        }
+        let itemText = listMatch[4];
+        let checked: boolean | undefined;
+        const taskMatch = itemText.match(/^\[([ xX])\]\s+(.*)$/);
+        if (taskMatch) {
+          checked = taskMatch[1].toLowerCase() === 'x';
+          itemText = taskMatch[2];
+        }
+        items.push(itemText);
+        listItems.push({
+          text: itemText,
+          level,
+          ordered: isOrdered,
+          checked,
+        });
         i++;
       }
+
       blocks.push({
         type: 'list',
         items,
-        ordered: true,
+        listItems,
+        ordered: rootOrdered,
         alignment: currentAlignment(alignmentStack),
       });
       continue;

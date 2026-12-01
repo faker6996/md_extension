@@ -1,3 +1,13 @@
-export { exportPdf, quickExportPdf, exportDocx, quickExportDocx, exportPng, exportJpeg } from './export-markdown';
+export {
+  batchExportDocx,
+  batchExportPdf,
+  exportDocx,
+  exportHtml,
+  exportJpeg,
+  exportPdf,
+  exportPng,
+  quickExportDocx,
+  quickExportPdf,
+} from './export-markdown';
 export { exportDocxToPdf, convertDocxToMd } from './docx';
 export { openPreviewToSide, setPreviewContext } from './preview';

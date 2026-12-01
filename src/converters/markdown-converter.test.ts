@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { getMermaidScriptTag, markdownToHtml } from './markdown-converter';
 import { findChromePath, resolveChromePathCandidates } from './chrome-path';
-import { docxToMarkdown, markdownToDocx } from './index';
+import { docxToMarkdown, htmlToMarkdown, markdownToDocx } from './index';
 import {
   disposeSharedExportBrowser,
   getSharedExportBrowserState,
@@ -234,7 +234,7 @@ void test('markdownToHtml preserves centered div markup when raw html is disable
   );
 
   assert.match(html, /<div align="center">/);
-  assert.match(html, /<h1>Toolkit<\/h1>/);
+  assert.match(html, /<h1\b[^>]*>Toolkit<\/h1>/);
 });
 
 void test('markdownToHtml groups linked badge images into a horizontal image row', () => {
@@ -252,7 +252,7 @@ void test('markdownToHtml groups linked badge images into a horizontal image row
     }
   );
 
-  assert.match(html, /<div class="mdx-image-row">/);
+  assert.match(html, /<div class="mdx-image-row"[^>]*>/);
   assert.match(html, /<span class="mdx-image-row-item">/);
 });
 
@@ -271,7 +271,7 @@ void test('markdownToHtml groups plain badge images into a horizontal image row'
     }
   );
 
-  assert.match(html, /<div class="mdx-image-row">/);
+  assert.match(html, /<div class="mdx-image-row"[^>]*>/);
   assert.equal((html.match(/<span class="mdx-image-row-item">/g) ?? []).length, 3);
 });
 
@@ -292,7 +292,7 @@ void test('markdownToHtml decorates preview code blocks with language label and 
     }
   );
 
-  assert.match(html, /<div class="mdx-code-block">/);
+  assert.match(html, /<div class="mdx-code-block"[^>]*>/);
   assert.match(html, /<span class="mdx-code-language">bash<\/span>/);
   assert.match(html, /class="mdx-copy-button"/);
 });
@@ -687,4 +687,117 @@ void test('markdownToHtml encodes base href safely for directories with spaces a
   });
 
   assert.match(html, /<base href="file:\/\/\/tmp\/my%20docs\/project%20%231\/">/);
+});
+
+void test('markdownToHtml applies syntax highlighting to supported fenced code blocks', () => {
+  const html = markdownToHtml(
+    '```ts\nexport const answer: number = 42;\n```\n\n```unknownlang\nplain text\n```',
+    '/tmp/project',
+    [],
+    false,
+    { allowRawHtml: false }
+  );
+
+  assert.match(html, /<code class="hljs language-ts">/);
+  assert.match(html, /class="hljs-keyword"/);
+  assert.match(html, /<code class="language-unknownlang">plain text/);
+});
+
+void test('markdownToHtml strips YAML frontmatter, renders task lists, callouts, heading ids, and page breaks', () => {
+  const md = [
+    '---',
+    'title: Spec',
+    'author: Tester',
+    '---',
+    '',
+    '# Giới thiệu',
+    '',
+    '## Giới thiệu',
+    '',
+    '- [x] Done task',
+    '- [ ] Open task',
+    '',
+    '> [!WARNING]',
+    '> Watch out for edge cases.',
+    '',
+    '<!-- pagebreak -->',
+  ].join('\n');
+
+  const html = markdownToHtml(md, '/tmp/project', [], true, {
+    allowRawHtml: false,
+    renderTarget: 'preview',
+  });
+
+  assert.doesNotMatch(html, /title: Spec/);
+  assert.match(html, /<h1 id="giới-thiệu" data-source-line="5">/);
+  assert.match(html, /<h2 id="giới-thiệu-1" data-source-line="7">/);
+  assert.match(html, /class="mdx-task-list"/);
+  assert.match(html, /type="checkbox" class="mdx-task-checkbox" disabled checked/);
+  assert.match(html, /class="mdx-callout mdx-callout-warning"/);
+  assert.match(html, /class="mdx-page-break"/);
+  assert.match(html, /@media print/);
+});
+
+void test('markdownToHtml supports standalone html export with inlined KaTeX CSS', () => {
+  const html = markdownToHtml('# Standalone\n\n$a^2 + b^2 = c^2$', '/tmp/project', [], false, {
+    allowRawHtml: false,
+    renderTarget: 'html',
+    inlineKatexCss: true,
+  });
+
+  assert.match(html, /data-mdx-render-target="html"/);
+  assert.match(html, /\.katex\{/);
+  assert.doesNotMatch(html, /cdn\.jsdelivr\.net\/npm\/katex/);
+});
+
+void test('htmlToMarkdown converts HTML tables, ordered lists, and strikethrough cleanly', () => {
+  const html = [
+    '<h1>Report</h1>',
+    '<table><thead><tr><th>Name</th><th>Status</th></tr></thead>',
+    '<tbody><tr><td><strong>Alpha</strong></td><td><del>Old</del></td></tr></tbody></table>',
+    '<ol><li>First</li><li>Second</li></ol>',
+  ].join('');
+
+  const markdown = htmlToMarkdown(html);
+  assert.match(markdown, /# Report/);
+  assert.match(markdown, /\| Name \| Status \|/);
+  assert.match(markdown, /\| --- \| --- \|/);
+  assert.match(markdown, /\| \*\*Alpha\*\* \| ~~Old~~ \|/);
+  assert.match(markdown, /1\. First\n2\. Second/);
+});
+
+void test('DOCX parser supports frontmatter, nested task lists, callouts, strikethrough, and bold-italic', () => {
+  const md = [
+    '---',
+    'title: Hidden',
+    '---',
+    '',
+    '- [x] Parent done',
+    '  - [ ] Nested open',
+    '',
+    '> [!TIP]',
+    '> Useful advice',
+  ].join('\n');
+
+  const blocks = markdownConverterTestUtils.parseMarkdownBlocks(md);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].type, 'list');
+  assert.equal(blocks[0].listItems?.length, 2);
+  assert.equal(blocks[0].listItems?.[0].level, 0);
+  assert.equal(blocks[0].listItems?.[0].checked, true);
+  assert.equal(blocks[0].listItems?.[1].level, 1);
+  assert.equal(blocks[0].listItems?.[1].checked, false);
+  assert.equal(blocks[1].type, 'callout');
+  assert.equal(blocks[1].calloutType, 'tip');
+
+  const segments = markdownConverterTestUtils.parseInlineMarkdownSegments(
+    'Mix ***both*** and ~~gone~~ text.'
+  );
+  assert.deepEqual(segments, [
+    { type: 'text', text: 'Mix ' },
+    { type: 'boldItalic', text: 'both' },
+    { type: 'text', text: ' and ' },
+    { type: 'strike', text: 'gone' },
+    { type: 'text', text: ' text.' },
+  ]);
 });

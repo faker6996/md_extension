@@ -119,12 +119,77 @@ export async function docxToMarkdown(docxPath: string): Promise<string> {
   return htmlToMarkdown(result.value);
 }
 
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function convertInlineHtmlToMarkdown(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
+      .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
+      .replace(/<(del|s)[^>]*>([\s\S]*?)<\/\1>/gi, '~~$2~~')
+      .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
+      .replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)')
+      .replace(/<img[^>]*src="([^"]*)"[^>]*alt="([^"]*)"[^>]*\/?>/gi, '![$2]($1)')
+      .replace(/<img[^>]*src="([^"]*)"[^>]*\/?>/gi, '![]($1)')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function convertHtmlTableToMarkdown(tableHtml: string): string {
+  const rows: string[][] = [];
+  const rowMatches = tableHtml.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) ?? [];
+
+  for (const rowHtml of rowMatches) {
+    const cells: string[] = [];
+    const cellRegex = /<(th|td)[^>]*>([\s\S]*?)<\/\1>/gi;
+    let cellMatch: RegExpExecArray | null;
+    while ((cellMatch = cellRegex.exec(rowHtml)) !== null) {
+      const cellText = convertInlineHtmlToMarkdown(cellMatch[2]).replace(/\|/g, '\\|');
+      cells.push(cellText);
+    }
+    if (cells.length > 0) {
+      rows.push(cells);
+    }
+  }
+
+  if (rows.length === 0) {
+    return '';
+  }
+
+  const colCount = Math.max(...rows.map((row) => row.length));
+  const normalizeRow = (row: string[]): string => {
+    const padded = [...row];
+    while (padded.length < colCount) {
+      padded.push('');
+    }
+    return `| ${padded.join(' | ')} |`;
+  };
+
+  const headerLine = normalizeRow(rows[0]);
+  const separatorLine = `| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`;
+  const bodyLines = rows.slice(1).map(normalizeRow);
+
+  return `\n\n${[headerLine, separatorLine, ...bodyLines].join('\n')}\n\n`;
+}
+
 /**
- * Simple HTML to Markdown converter
+ * HTML to Markdown converter (supports tables, lists, strikethrough, and diagram round-trip markers)
  */
-function htmlToMarkdown(html: string): string {
+export function htmlToMarkdown(html: string): string {
   let md = html;
   const diagramBlocks: string[] = [];
+  const tableBlocks: string[] = [];
 
   const buildDiagramBlock = (marker: string): string => {
     if (!marker.startsWith('MDX_DIAGRAM:')) {
@@ -164,57 +229,82 @@ function htmlToMarkdown(html: string): string {
   // Extract diagram markers embedded as hidden text paragraphs.
   md = md.replace(/MDX_DIAGRAM:[A-Za-z0-9+/=]+/g, (marker) => storeDiagramBlock(marker));
 
-  // Headings
-  md = md.replace(/<h1[^>]*>(.*?)<\/h1>/gi, '# $1\n\n');
-  md = md.replace(/<h2[^>]*>(.*?)<\/h2>/gi, '## $1\n\n');
-  md = md.replace(/<h3[^>]*>(.*?)<\/h3>/gi, '### $1\n\n');
-  md = md.replace(/<h4[^>]*>(.*?)<\/h4>/gi, '#### $1\n\n');
-  md = md.replace(/<h5[^>]*>(.*?)<\/h5>/gi, '##### $1\n\n');
-  md = md.replace(/<h6[^>]*>(.*?)<\/h6>/gi, '###### $1\n\n');
+  // Extract HTML tables before stripping general tags so table layout is preserved.
+  md = md.replace(/<table[^>]*>[\s\S]*?<\/table>/gi, (tableHtml) => {
+    const converted = convertHtmlTableToMarkdown(tableHtml);
+    if (!converted) {
+      return '';
+    }
+    const token = `__MDX_TABLE_BLOCK_${tableBlocks.length}__`;
+    tableBlocks.push(converted);
+    return token;
+  });
 
-  // Bold and italic
-  md = md.replace(/<strong[^>]*>(.*?)<\/strong>/gi, '**$1**');
-  md = md.replace(/<b[^>]*>(.*?)<\/b>/gi, '**$1**');
-  md = md.replace(/<em[^>]*>(.*?)<\/em>/gi, '*$1*');
-  md = md.replace(/<i[^>]*>(.*?)<\/i>/gi, '*$1*');
+  // Headings
+  md = md.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '# $1\n\n');
+  md = md.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '## $1\n\n');
+  md = md.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '### $1\n\n');
+  md = md.replace(/<h4[^>]*>([\s\S]*?)<\/h4>/gi, '#### $1\n\n');
+  md = md.replace(/<h5[^>]*>([\s\S]*?)<\/h5>/gi, '##### $1\n\n');
+  md = md.replace(/<h6[^>]*>([\s\S]*?)<\/h6>/gi, '###### $1\n\n');
+
+  // Horizontal rules
+  md = md.replace(/<hr\s*\/?>/gi, '\n\n---\n\n');
+
+  // Bold, italic, strikethrough
+  md = md.replace(/<strong[^>]*>([\s\S]*?)<\/strong>/gi, '**$1**');
+  md = md.replace(/<b[^>]*>([\s\S]*?)<\/b>/gi, '**$1**');
+  md = md.replace(/<em[^>]*>([\s\S]*?)<\/em>/gi, '*$1*');
+  md = md.replace(/<i[^>]*>([\s\S]*?)<\/i>/gi, '*$1*');
+  md = md.replace(/<(del|s)[^>]*>([\s\S]*?)<\/\1>/gi, '~~$2~~');
 
   // Links
-  md = md.replace(/<a[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, '[$2]($1)');
+  md = md.replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)');
 
   // Images
   md = md.replace(/<img[^>]*src="([^"]*)"[^>]*alt="([^"]*)"[^>]*\/?>/gi, '![$2]($1)');
   md = md.replace(/<img[^>]*src="([^"]*)"[^>]*\/?>/gi, '![]($1)');
 
-  // Lists
+  // Ordered lists
+  md = md.replace(/<ol[^>]*>([\s\S]*?)<\/ol>/gi, (_match, inner: string) => {
+    let idx = 0;
+    const converted = inner.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_liMatch, item: string) => {
+      idx += 1;
+      return `${idx}. ${item.trim()}\n`;
+    });
+    return `\n${converted}\n`;
+  });
+
+  // Unordered lists
   md = md.replace(/<ul[^>]*>/gi, '\n');
   md = md.replace(/<\/ul>/gi, '\n');
-  md = md.replace(/<ol[^>]*>/gi, '\n');
-  md = md.replace(/<\/ol>/gi, '\n');
-  md = md.replace(/<li[^>]*>(.*?)<\/li>/gi, '- $1\n');
+  md = md.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_match, item: string) => `- ${item.trim()}\n`);
 
   // Paragraphs
-  md = md.replace(/<p[^>]*>(.*?)<\/p>/gi, '$1\n\n');
+  md = md.replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, '$1\n\n');
 
   // Line breaks
   md = md.replace(/<br\s*\/?>/gi, '\n');
 
   // Blockquotes
-  md = md.replace(/<blockquote[^>]*>(.*?)<\/blockquote>/gi, '> $1\n\n');
+  md = md.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, '> $1\n\n');
 
   // Code
-  md = md.replace(/<code[^>]*>(.*?)<\/code>/gi, '`$1`');
-  md = md.replace(/<pre[^>]*>(.*?)<\/pre>/gi, '```\n$1\n```\n\n');
+  md = md.replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, '```\n$1\n```\n\n');
+  md = md.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, '```\n$1\n```\n\n');
+  md = md.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`');
 
   // Remove remaining HTML tags
   md = md.replace(/<[^>]+>/g, '');
 
   // Decode HTML entities
-  md = md.replace(/&amp;/g, '&');
-  md = md.replace(/&lt;/g, '<');
-  md = md.replace(/&gt;/g, '>');
-  md = md.replace(/&quot;/g, '"');
-  md = md.replace(/&#39;/g, "'");
-  md = md.replace(/&nbsp;/g, ' ');
+  md = decodeHtmlEntities(md);
+
+  // Restore table blocks
+  tableBlocks.forEach((block, index) => {
+    const token = `__MDX_TABLE_BLOCK_${index}__`;
+    md = md.replace(new RegExp(token, 'g'), block);
+  });
 
   // Clean up multiple newlines
   md = md.replace(/\n{3,}/g, '\n\n');
@@ -226,5 +316,5 @@ function htmlToMarkdown(html: string): string {
     md = md.replace(new RegExp(token, 'g'), block);
   });
 
-  return md;
+  return md.trim();
 }

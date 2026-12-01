@@ -165,8 +165,71 @@ export async function markdownToDocx(
           );
           break;
 
+        case 'callout': {
+          const calloutColorMap: Record<string, string> = {
+            note: '2563eb',
+            tip: '16a34a',
+            important: '7c3aed',
+            warning: 'd97706',
+            caution: 'dc2626',
+          };
+          const calloutType = block.calloutType ?? 'note';
+          const accentColor = calloutColorMap[calloutType] ?? '2563eb';
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: `${calloutType.toUpperCase()}: `,
+                  bold: true,
+                  color: accentColor,
+                }),
+                ...(await processInlineMarkdown(block.content || '', options)),
+              ],
+              indent: { left: 720 },
+              shading: { fill: 'f8fafc' },
+              border: {
+                left: { style: BorderStyle.SINGLE, size: 24, color: accentColor },
+              },
+              alignment: toDocxAlignment(block.alignment),
+            })
+          );
+          break;
+        }
+
         case 'list':
-          if (block.items) {
+          if (block.listItems && block.listItems.length > 0) {
+            const levelCounters = new Map<number, number>();
+            for (const item of block.listItems) {
+              const level = Math.max(0, Math.min(item.level, 5));
+              for (const existingLevel of Array.from(levelCounters.keys())) {
+                if (existingLevel > level) {
+                  levelCounters.delete(existingLevel);
+                }
+              }
+
+              let bullet: string;
+              if (typeof item.checked === 'boolean') {
+                bullet = item.checked ? '☑ ' : '☐ ';
+              } else if (item.ordered) {
+                const nextCount = (levelCounters.get(level) ?? 0) + 1;
+                levelCounters.set(level, nextCount);
+                bullet = `${nextCount}. `;
+              } else {
+                bullet = level % 2 === 0 ? '• ' : '◦ ';
+              }
+
+              children.push(
+                new Paragraph({
+                  children: [
+                    new TextRun({ text: bullet }),
+                    ...(await processInlineMarkdown(item.text, options)),
+                  ],
+                  indent: { left: 720 * (level + 1) },
+                  alignment: toDocxAlignment(block.alignment),
+                })
+              );
+            }
+          } else if (block.items) {
             for (let idx = 0; idx < block.items.length; idx++) {
               const item = block.items[idx];
               const bullet = block.ordered ? `${idx + 1}. ` : '• ';

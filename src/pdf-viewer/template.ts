@@ -68,6 +68,10 @@ ${viewerStyles}
 </head>
 <body>
   <header class="toolbar" role="toolbar" aria-label="PDF controls">
+    <div class="toolbar-group" aria-label="Document panel">
+      <button id="outlineToggle" type="button" disabled aria-expanded="false" aria-controls="outlineSidebar" aria-label="Toggle document outline" title="Toggle outline">☰</button>
+    </div>
+
     <div class="toolbar-group" aria-label="Page navigation">
       <button id="prevBtn" type="button" disabled aria-label="Previous page">←</button>
       <label class="page-info" for="currentPage">
@@ -83,7 +87,10 @@ ${viewerStyles}
       <button id="zoomOut" type="button" disabled aria-label="Zoom out">−</button>
       <span class="zoom-info" id="zoomLevel" aria-live="polite">100%</span>
       <button id="zoomIn" type="button" disabled aria-label="Zoom in">+</button>
-      <button id="fitWidth" type="button" disabled>Fit width</button>
+      <button id="fitWidth" type="button" disabled title="Fit page width">Fit width</button>
+      <button id="fitPage" type="button" disabled title="Fit entire page">Fit page</button>
+      <button id="rotateBtn" type="button" disabled aria-label="Rotate clockwise" title="Rotate 90° clockwise">⟳</button>
+      <button id="darkModeBtn" type="button" aria-pressed="false" aria-label="Toggle dark reading mode" title="Toggle dark reading mode">☾</button>
     </div>
 
     <div class="search-box" role="search">
@@ -94,37 +101,47 @@ ${viewerStyles}
       <span class="search-info" id="searchInfo" aria-live="polite"></span>
     </div>
 
-    <button id="reloadBtn" class="reload-button" type="button" aria-label="Reload PDF" title="Reload PDF">↻</button>
+    <div class="toolbar-actions">
+      <button id="openSystemBtn" type="button" aria-label="Open in system viewer" title="Open in system viewer / Print">↗</button>
+      <button id="reloadBtn" class="reload-button" type="button" aria-label="Reload PDF" title="Reload PDF">↻</button>
+    </div>
   </header>
 
   <div class="viewer-shell">
-    <div class="viewer-container" id="viewerContainer" tabindex="0" role="document" aria-label="PDF document">
-      <div id="viewer" class="pdfViewer"></div>
+    <aside class="outline-sidebar" id="outlineSidebar" aria-label="Document outline" hidden>
+      <div class="outline-header">Outline</div>
+      <div class="outline-tree" id="outlineTree"></div>
+    </aside>
+
+    <div class="viewer-stage">
+      <div class="viewer-container" id="viewerContainer" tabindex="0" role="document" aria-label="PDF document">
+        <div id="viewer" class="pdfViewer"></div>
+      </div>
+
+      <div class="loading-overlay" id="loading" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="loadingText">Loading PDF…</span>
+      </div>
+
+      <section class="message-panel error-panel" id="errorPanel" role="alert" hidden>
+        <h1>Unable to open this PDF</h1>
+        <p id="errorMessage"></p>
+        <button id="retryBtn" type="button">Try again</button>
+      </section>
+
+      <section class="message-panel password-panel" id="passwordPanel" aria-labelledby="passwordTitle" hidden>
+        <form id="passwordForm">
+          <h1 id="passwordTitle">Password required</h1>
+          <p id="passwordMessage">Enter the password to open this PDF.</p>
+          <label for="passwordInput">Password</label>
+          <input id="passwordInput" type="password" autocomplete="current-password">
+          <div class="dialog-actions">
+            <button id="passwordCancel" type="button">Cancel</button>
+            <button type="submit">Open PDF</button>
+          </div>
+        </form>
+      </section>
     </div>
-
-    <div class="loading-overlay" id="loading" role="status" aria-live="polite">
-      <span class="spinner" aria-hidden="true"></span>
-      <span id="loadingText">Loading PDF…</span>
-    </div>
-
-    <section class="message-panel error-panel" id="errorPanel" role="alert" hidden>
-      <h1>Unable to open this PDF</h1>
-      <p id="errorMessage"></p>
-      <button id="retryBtn" type="button">Try again</button>
-    </section>
-
-    <section class="message-panel password-panel" id="passwordPanel" aria-labelledby="passwordTitle" hidden>
-      <form id="passwordForm">
-        <h1 id="passwordTitle">Password required</h1>
-        <p id="passwordMessage">Enter the password to open this PDF.</p>
-        <label for="passwordInput">Password</label>
-        <input id="passwordInput" type="password" autocomplete="current-password">
-        <div class="dialog-actions">
-          <button id="passwordCancel" type="button">Cancel</button>
-          <button type="submit">Open PDF</button>
-        </div>
-      </form>
-    </section>
   </div>
 
   <script nonce="${nonce}">

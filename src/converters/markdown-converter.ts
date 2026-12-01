@@ -1,9 +1,11 @@
 import markdownIt from 'markdown-it';
 import type mdToken from 'markdown-it/lib/token.mjs';
 import { full as emoji } from 'markdown-it-emoji';
+import hljs from 'highlight.js/lib/common';
 import katex from 'katex';
 import sanitizeHtml from 'sanitize-html';
 import texmath from 'markdown-it-texmath';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
@@ -122,10 +124,70 @@ function getImageRowItems(tokens: mdToken[], idx: number): ImageRowItemRange[] |
   return items;
 }
 
-function renderCodeBlockCard(content: string, language: string, includeCopyButton: boolean): string {
+export function stripYamlFrontmatter(
+  content: string,
+  preserveLineCount: boolean = false
+): string {
+  const match = content.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
+  if (!match) {
+    return content;
+  }
+
+  const matchedBlock = match[0];
+  if (!preserveLineCount) {
+    return content.slice(matchedBlock.length);
+  }
+
+  const lineCount = (matchedBlock.match(/\n/g) ?? []).length;
+  return '\n'.repeat(lineCount) + content.slice(matchedBlock.length);
+}
+
+export function slugifyHeading(text: string): string {
+  const slug = text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return slug || 'section';
+}
+
+function highlightCodeHtml(content: string, language: string): { html: string; highlighted: boolean } {
+  const normalizedLang = language.trim().toLowerCase();
+  if (normalizedLang && hljs.getLanguage(normalizedLang)) {
+    try {
+      const result = hljs.highlight(content, {
+        language: normalizedLang,
+        ignoreIllegals: true,
+      });
+      return { html: result.value, highlighted: true };
+    } catch {
+      // Fall back to escaped plain code.
+    }
+  }
+
+  return { html: escapeHtml(content), highlighted: false };
+}
+
+function renderCodeBlockCard(
+  content: string,
+  language: string,
+  includeCopyButton: boolean,
+  sourceLine?: number
+): string {
   const escapedLanguage = escapeHtml(language);
-  const escapedCode = escapeHtml(content);
-  const codeClass = language ? ` class="language-${escapedLanguage}"` : '';
+  const { html: renderedCode, highlighted } = highlightCodeHtml(content, language);
+  const classes: string[] = [];
+  if (highlighted) {
+    classes.push('hljs');
+  }
+  if (language) {
+    classes.push(`language-${escapedLanguage}`);
+  }
+  const codeClass = classes.length > 0 ? ` class="${classes.join(' ')}"` : '';
+  const sourceLineAttr =
+    typeof sourceLine === 'number' ? ` data-source-line="${sourceLine}"` : '';
   const languageLabel = language
     ? `<span class="mdx-code-language">${escapedLanguage}</span>`
     : '<span class="mdx-code-language"></span>';
@@ -141,17 +203,54 @@ function renderCodeBlockCard(content: string, language: string, includeCopyButto
     : '    <span class="mdx-code-toolbar-spacer" aria-hidden="true"></span>';
 
   return [
-    '<div class="mdx-code-block">',
+    `<div class="mdx-code-block"${sourceLineAttr}>`,
     '  <div class="mdx-code-toolbar">',
     `    ${languageLabel}`,
     copyButton,
     '  </div>',
-    `  <pre><code${codeClass}>${escapedCode}</code></pre>`,
+    `  <pre><code${codeClass}>${renderedCode}</code></pre>`,
     '</div>',
   ].join('\n');
 }
 
-function createMarkdownParser(allowRawHtml: boolean, renderTarget: RenderTarget): markdownIt {
+const CALLOUT_LABELS: Record<string, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+};
+
+interface TrustedHtmlStore {
+  stash: (html: string) => string;
+  restore: (html: string) => string;
+}
+
+function createTrustedHtmlStore(): TrustedHtmlStore {
+  const nonce = crypto.randomBytes(8).toString('hex');
+  const snippets: string[] = [];
+  return {
+    stash(html: string): string {
+      const index = snippets.length;
+      snippets.push(html);
+      return `MDXSAFE${nonce}I${index}E`;
+    },
+    restore(html: string): string {
+      return html.replace(
+        new RegExp(`MDXSAFE${nonce}I(\\d+)E`, 'g'),
+        (_match, rawIndex: string) => snippets[Number(rawIndex)] ?? ''
+      );
+    },
+  };
+}
+
+function createMarkdownParser(
+  allowRawHtml: boolean,
+  renderTarget: RenderTarget,
+  trustedStore?: TrustedHtmlStore
+): markdownIt {
+  const wrapTrusted = (html: string): string => (trustedStore ? trustedStore.stash(html) : html);
+
   const parser = new markdownIt({
     html: allowRawHtml,
     linkify: true,
@@ -162,11 +261,13 @@ function createMarkdownParser(allowRawHtml: boolean, renderTarget: RenderTarget)
     .use(texmath, {
       engine: {
         renderToString: (tex: string, options?: { displayMode?: boolean }) =>
-          katex.renderToString(tex, {
-            displayMode: Boolean(options?.displayMode),
-            throwOnError: false,
-            strict: 'ignore',
-          }),
+          wrapTrusted(
+            katex.renderToString(tex, {
+              displayMode: Boolean(options?.displayMode),
+              throwOnError: false,
+              strict: 'ignore',
+            })
+          ),
       },
       delimiters: 'dollars',
     });
@@ -183,8 +284,144 @@ function createMarkdownParser(allowRawHtml: boolean, renderTarget: RenderTarget)
   const defaultCodeBlock =
     parser.renderer.rules.code_block ??
     ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+  const defaultBlockquoteOpen =
+    parser.renderer.rules.blockquote_open ??
+    ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+  const defaultBlockquoteClose =
+    parser.renderer.rules.blockquote_close ??
+    ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 
-  parser.core.ruler.after('inline', 'mdx_image_rows', (state) => {
+  parser.core.ruler.after('inline', 'mdx_heading_ids', (state) => {
+    const slugCounts = new Map<string, number>();
+
+    for (let index = 0; index < state.tokens.length; index += 1) {
+      const token = state.tokens[index];
+      if (token.type !== 'heading_open') {
+        continue;
+      }
+
+      const inlineToken = state.tokens[index + 1];
+      if (!inlineToken || inlineToken.type !== 'inline') {
+        continue;
+      }
+
+      const baseSlug = slugifyHeading(inlineToken.content);
+      const count = slugCounts.get(baseSlug) ?? 0;
+      slugCounts.set(baseSlug, count + 1);
+      const uniqueSlug = count === 0 ? baseSlug : `${baseSlug}-${count}`;
+      token.attrSet('id', uniqueSlug);
+    }
+  });
+
+  parser.core.ruler.after('mdx_heading_ids', 'mdx_task_lists', (state) => {
+    const listStack: mdToken[] = [];
+
+    for (let index = 0; index < state.tokens.length; index += 1) {
+      const token = state.tokens[index];
+      if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
+        listStack.push(token);
+        continue;
+      }
+      if (token.type === 'bullet_list_close' || token.type === 'ordered_list_close') {
+        listStack.pop();
+        continue;
+      }
+
+      if (token.type !== 'list_item_open') {
+        continue;
+      }
+
+      const paragraphOpen = state.tokens[index + 1];
+      const inlineToken = state.tokens[index + 2];
+      if (
+        !paragraphOpen ||
+        !inlineToken ||
+        paragraphOpen.type !== 'paragraph_open' ||
+        inlineToken.type !== 'inline' ||
+        !inlineToken.children ||
+        inlineToken.children.length === 0
+      ) {
+        continue;
+      }
+
+      const firstChild = inlineToken.children[0];
+      if (firstChild.type !== 'text') {
+        continue;
+      }
+
+      const taskMatch = firstChild.content.match(/^\[([ xX])\]\s+/);
+      if (!taskMatch) {
+        continue;
+      }
+
+      const checked = taskMatch[1].toLowerCase() === 'x';
+      firstChild.content = firstChild.content.slice(taskMatch[0].length);
+      const checkboxHtml = wrapTrusted(
+        `<input type="checkbox" class="mdx-task-checkbox" disabled${checked ? ' checked' : ''} />`
+      ) + ' ';
+      inlineToken.children.unshift(createHtmlInlineToken(firstChild, checkboxHtml));
+      token.attrJoin('class', 'mdx-task-item');
+
+      const parentList = listStack[listStack.length - 1];
+      if (parentList) {
+        const existingClasses = (parentList.attrGet('class') ?? '').split(/\s+/).filter(Boolean);
+        if (!existingClasses.includes('mdx-task-list')) {
+          parentList.attrJoin('class', 'mdx-task-list');
+        }
+      }
+    }
+  });
+
+  parser.core.ruler.after('mdx_task_lists', 'mdx_callouts', (state) => {
+    const calloutStack: Array<string | null> = [];
+
+    for (let index = 0; index < state.tokens.length; index += 1) {
+      const token = state.tokens[index];
+      if (token.type === 'blockquote_open') {
+        const paragraphOpen = state.tokens[index + 1];
+        const inlineToken = state.tokens[index + 2];
+        let calloutType: string | null = null;
+
+        if (
+          paragraphOpen?.type === 'paragraph_open' &&
+          inlineToken?.type === 'inline' &&
+          inlineToken.children &&
+          inlineToken.children.length > 0
+        ) {
+          const firstChild = inlineToken.children[0];
+          const match =
+            firstChild.type === 'text'
+              ? firstChild.content.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i)
+              : null;
+          if (match) {
+            calloutType = match[1].toLowerCase();
+            inlineToken.children.shift();
+            if (inlineToken.children[0]?.type === 'softbreak') {
+              inlineToken.children.shift();
+            }
+          }
+        }
+
+        if (calloutType) {
+          token.meta = {
+            ...((token.meta as Record<string, unknown> | null | undefined) ?? {}),
+            mdxCalloutType: calloutType,
+          };
+        }
+        calloutStack.push(calloutType);
+      } else if (token.type === 'blockquote_close') {
+        const calloutType = calloutStack.pop() ?? null;
+        if (calloutType) {
+          token.meta = {
+            ...((token.meta as Record<string, unknown> | null | undefined) ?? {}),
+            mdxCalloutType: calloutType,
+          };
+        }
+      }
+    }
+  });
+
+  parser.core.ruler.after('mdx_callouts', 'mdx_image_rows', (state) => {
     for (let index = 0; index < state.tokens.length; index += 1) {
       const items = getImageRowItems(state.tokens, index);
       if (!items) {
@@ -208,9 +445,31 @@ function createMarkdownParser(allowRawHtml: boolean, renderTarget: RenderTarget)
     }
   });
 
+  if (renderTarget === 'preview') {
+    const syncTokenTypes = new Set([
+      'heading_open',
+      'paragraph_open',
+      'blockquote_open',
+      'table_open',
+      'bullet_list_open',
+      'ordered_list_open',
+      'hr',
+    ]);
+
+    parser.core.ruler.after('mdx_image_rows', 'mdx_source_lines', (state) => {
+      for (const token of state.tokens) {
+        if (token.map && token.map.length > 0 && syncTokenTypes.has(token.type)) {
+          token.attrSet('data-source-line', String(token.map[0]));
+        }
+      }
+    });
+  }
+
   parser.renderer.rules.paragraph_open = (tokens, idx, options, env, self) => {
     if (getImageRowItems(tokens, idx)) {
-      return '<div class="mdx-image-row">';
+      const lineAttr =
+        renderTarget === 'preview' && tokens[idx].map ? ` data-source-line="${tokens[idx].map[0]}"` : '';
+      return `<div class="mdx-image-row"${lineAttr}>`;
     }
     return defaultParagraphOpen(tokens, idx, options, env, self);
   };
@@ -222,29 +481,66 @@ function createMarkdownParser(allowRawHtml: boolean, renderTarget: RenderTarget)
     return defaultParagraphClose(tokens, idx, options, env, self);
   };
 
+  parser.renderer.rules.blockquote_open = (tokens, idx, options, env, self) => {
+    const meta = tokens[idx].meta as { mdxCalloutType?: string } | null | undefined;
+    if (meta?.mdxCalloutType) {
+      const calloutType = meta.mdxCalloutType;
+      const label = CALLOUT_LABELS[calloutType] ?? calloutType.toUpperCase();
+      const lineAttr =
+        renderTarget === 'preview' && tokens[idx].map ? ` data-source-line="${tokens[idx].map[0]}"` : '';
+      return `<div class="mdx-callout mdx-callout-${escapeHtml(calloutType)}"${lineAttr}><div class="mdx-callout-title">${escapeHtml(label)}</div>`;
+    }
+    return defaultBlockquoteOpen(tokens, idx, options, env, self);
+  };
+
+  parser.renderer.rules.blockquote_close = (tokens, idx, options, env, self) => {
+    const meta = tokens[idx].meta as { mdxCalloutType?: string } | null | undefined;
+    if (meta?.mdxCalloutType) {
+      return '</div>';
+    }
+    return defaultBlockquoteClose(tokens, idx, options, env, self);
+  };
+
   parser.renderer.rules.fence = (tokens, idx, options, env, self) => {
-    if (renderTarget !== 'preview' && renderTarget !== 'pdf' && renderTarget !== 'image') {
+    if (
+      renderTarget !== 'preview' &&
+      renderTarget !== 'pdf' &&
+      renderTarget !== 'image' &&
+      renderTarget !== 'html'
+    ) {
       return defaultFence(tokens, idx, options, env, self);
     }
 
     const token = tokens[idx];
     const language = token.info.trim().split(/\s+/)[0] ?? '';
-    return renderCodeBlockCard(token.content, language, renderTarget === 'preview');
+    const sourceLine = renderTarget === 'preview' && token.map ? token.map[0] : undefined;
+    return wrapTrusted(
+      renderCodeBlockCard(token.content, language, renderTarget === 'preview', sourceLine)
+    );
   };
 
   parser.renderer.rules.code_block = (tokens, idx, options, env, self) => {
-    if (renderTarget !== 'preview' && renderTarget !== 'pdf' && renderTarget !== 'image') {
+    if (
+      renderTarget !== 'preview' &&
+      renderTarget !== 'pdf' &&
+      renderTarget !== 'image' &&
+      renderTarget !== 'html'
+    ) {
       return defaultCodeBlock(tokens, idx, options, env, self);
     }
 
-    return renderCodeBlockCard(tokens[idx].content, '', renderTarget === 'preview');
+    const token = tokens[idx];
+    const sourceLine = renderTarget === 'preview' && token.map ? token.map[0] : undefined;
+    return wrapTrusted(
+      renderCodeBlockCard(token.content, '', renderTarget === 'preview', sourceLine)
+    );
   };
 
   return parser;
 }
 
 export type RenderThemeMode = 'light' | 'dark';
-export type RenderTarget = 'preview' | 'pdf' | 'image';
+export type RenderTarget = 'preview' | 'pdf' | 'image' | 'html';
 export type RenderContentWidth = 'fluid' | 'readable';
 
 export interface MarkdownHtmlOptions {
@@ -258,6 +554,7 @@ export interface MarkdownHtmlOptions {
   contentWidth?: RenderContentWidth;
   mermaidScriptUrl?: string;
   katexCssUrl?: string;
+  inlineKatexCss?: boolean;
 }
 
 // PlantUML encoding for server API
@@ -364,7 +661,17 @@ function sanitizeRawHtml(content: string): string {
     allowedTags: [...allowedTags],
     allowedAttributes: {
       // eslint-disable-next-line @typescript-eslint/naming-convention
-      '*': ['id', 'class', 'title', 'lang', 'dir', 'align', 'data-mdx-mermaid', 'data-mdx-mermaid-source'],
+      '*': [
+        'id',
+        'class',
+        'title',
+        'lang',
+        'dir',
+        'align',
+        'data-source-line',
+        'data-mdx-mermaid',
+        'data-mdx-mermaid-source',
+      ],
       a: ['href', 'name', 'target', 'rel', 'title'],
       img: ['src', 'alt', 'title', 'width', 'height', 'align'],
       div: ['align'],
@@ -599,7 +906,7 @@ function getBundledMermaidScript(): string | null {
   return null;
 }
 
-function getBundledKatexCssHref(): string | null {
+function getBundledKatexCssPath(): string | null {
   const candidates = [
     path.join(__dirname, 'katex', 'katex.min.css'),
     path.join(__dirname, '..', '..', 'out', 'katex', 'katex.min.css'),
@@ -609,11 +916,28 @@ function getBundledKatexCssHref(): string | null {
 
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
-      return pathToFileURL(candidate).href;
+      return candidate;
     }
   }
 
   return null;
+}
+
+function getBundledKatexCssHref(): string | null {
+  const cssPath = getBundledKatexCssPath();
+  return cssPath ? pathToFileURL(cssPath).href : null;
+}
+
+function getBundledKatexCssInline(): string | null {
+  const cssPath = getBundledKatexCssPath();
+  if (!cssPath) {
+    return null;
+  }
+  try {
+    return fs.readFileSync(cssPath, 'utf-8');
+  } catch {
+    return null;
+  }
 }
 
 function getBaseHrefUrl(baseDir: string): string {
@@ -650,8 +974,17 @@ export function markdownToHtml(
   const themeMode = htmlOptions?.themeMode ?? 'light';
   const contentWidth = htmlOptions?.contentWidth ?? (isPreview ? 'fluid' : 'readable');
 
+  // Strip YAML frontmatter (preserving line offsets in preview for accurate scroll sync).
+  let processedContent = stripYamlFrontmatter(content, isPreview);
+
+  // Convert explicit pagebreak comments into printable page break markers.
+  processedContent = processedContent.replace(
+    /<!--\s*page-?break\s*-->/gi,
+    '<div class="mdx-page-break"></div>'
+  );
+
   // Process mermaid code blocks
-  let processedContent = content.replace(
+  processedContent = processedContent.replace(
     /```mermaid\n([\s\S]*?)```/g,
     (_match, mermaidCode: string) => {
       const source = mermaidCode.trim();
@@ -676,14 +1009,14 @@ export function markdownToHtml(
   );
 
   const allowRawHtml = htmlOptions?.allowRawHtml ?? true;
-  if (!allowRawHtml) {
-    processedContent = sanitizeRawHtml(processedContent);
-  }
-
   const scriptNonceAttr = getNonceAttr(htmlOptions?.scriptNonce);
   const styleNonceAttr = getNonceAttr(htmlOptions?.styleNonce);
-  const parser = createMarkdownParser(true, renderTarget);
-  const htmlContent = parser.render(processedContent);
+  const trustedStore = !allowRawHtml ? createTrustedHtmlStore() : undefined;
+  const parser = createMarkdownParser(true, renderTarget, trustedStore);
+  let htmlContent = parser.render(processedContent);
+  if (!allowRawHtml && trustedStore) {
+    htmlContent = trustedStore.restore(sanitizeRawHtml(htmlContent));
+  }
 
   // Load local Mermaid bundle when available to avoid CDN dependency.
   const mermaidScriptTag = getMermaidScriptTag(
@@ -1098,6 +1431,119 @@ export function markdownToHtml(
         attributes: true,
         attributeFilter: ['class', 'data-vscode-theme-kind'],
       });
+
+      const vscodeApi = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
+      let ignoreScrollUntil = 0;
+      let scrollPostTimer = null;
+
+      const getSourceLineElements = () =>
+        Array.from(document.querySelectorAll('[data-source-line]'))
+          .map((el) => ({
+            el,
+            line: Number(el.getAttribute('data-source-line')),
+          }))
+          .filter((item) => Number.isFinite(item.line))
+          .sort((a, b) => a.line - b.line);
+
+      const scrollToSourceLine = (targetLine) => {
+        const items = getSourceLineElements();
+        if (!items.length || !Number.isFinite(targetLine)) {
+          return;
+        }
+
+        let prev = items[0];
+        let next = null;
+        for (const item of items) {
+          if (item.line <= targetLine) {
+            prev = item;
+          } else {
+            next = item;
+            break;
+          }
+        }
+
+        const prevTop = prev.el.getBoundingClientRect().top + window.scrollY;
+        let targetY = prevTop;
+        if (next && next.line > prev.line) {
+          const nextTop = next.el.getBoundingClientRect().top + window.scrollY;
+          const progress = (targetLine - prev.line) / (next.line - prev.line);
+          targetY = prevTop + (nextTop - prevTop) * Math.max(0, Math.min(1, progress));
+        }
+
+        ignoreScrollUntil = Date.now() + 250;
+        window.scrollTo({ top: Math.max(0, Math.round(targetY - 12)), behavior: 'auto' });
+      };
+
+      const computeTopVisibleLine = () => {
+        const items = getSourceLineElements();
+        if (!items.length) {
+          return null;
+        }
+        const scrollTop = window.scrollY + 16;
+        let current = items[0];
+        for (const item of items) {
+          const top = item.el.getBoundingClientRect().top + window.scrollY;
+          if (top <= scrollTop) {
+            current = item;
+          } else {
+            break;
+          }
+        }
+        return current.line;
+      };
+
+      window.addEventListener('message', (event) => {
+        const message = event?.data;
+        if (message && message.type === 'scrollToLine' && typeof message.line === 'number') {
+          scrollToSourceLine(message.line);
+        }
+      });
+
+      if (vscodeApi?.postMessage) {
+        window.addEventListener(
+          'scroll',
+          () => {
+            if (Date.now() < ignoreScrollUntil) {
+              return;
+            }
+            if (scrollPostTimer) {
+              clearTimeout(scrollPostTimer);
+            }
+            scrollPostTimer = setTimeout(() => {
+              scrollPostTimer = null;
+              const line = computeTopVisibleLine();
+              if (line !== null) {
+                vscodeApi.postMessage({ type: 'previewScrolled', line });
+              }
+            }, 80);
+          },
+          { passive: true }
+        );
+      }
+
+      document.addEventListener('click', (event) => {
+        const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+        if (!anchor) {
+          return;
+        }
+        const href = anchor.getAttribute('href') ?? '';
+        if (!href) {
+          return;
+        }
+        if (href.startsWith('#')) {
+          const targetId = decodeURIComponent(href.slice(1));
+          const targetEl = document.getElementById(targetId);
+          if (targetEl) {
+            event.preventDefault();
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          return;
+        }
+        if (vscodeApi?.postMessage) {
+          event.preventDefault();
+          vscodeApi.postMessage({ type: 'openLink', href });
+        }
+      });
     </script>`;
   } else {
     const exportMermaidConfig = JSON.stringify(buildStaticMermaidConfig(themeMode));
@@ -1120,6 +1566,69 @@ export function markdownToHtml(
     htmlOptions?.katexCssUrl ??
     getBundledKatexCssHref() ??
     'https://cdn.jsdelivr.net/npm/katex@0.16.27/dist/katex.min.css';
+
+  const katexCssTag = htmlOptions?.inlineKatexCss
+    ? (() => {
+        const inlineCss = getBundledKatexCssInline();
+        return inlineCss
+          ? `<style${styleNonceAttr}>${inlineCss}</style>`
+          : `<link rel="stylesheet" href="${escapeHtml(katexCssHref)}">`;
+      })()
+    : `<link rel="stylesheet" href="${escapeHtml(katexCssHref)}">`;
+
+  const hljsThemeCss = !isPreview
+    ? themeMode === 'dark'
+      ? `
+    .hljs-comment, .hljs-quote { color: #94a3b8; font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #c084fc; }
+    .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #fb923c; }
+    .hljs-string, .hljs-doctag { color: #86efac; }
+    .hljs-title, .hljs-section, .hljs-selector-id { color: #60a5fa; }
+    .hljs-type, .hljs-class .hljs-title, .hljs-built_in { color: #fbbf24; }
+    .hljs-attr, .hljs-attribute, .hljs-name { color: #7dd3fc; }
+    .hljs-meta, .hljs-symbol, .hljs-bullet, .hljs-link { color: #f472b6; }
+    .hljs-addition { color: #4ade80; background-color: rgba(34, 197, 94, 0.14); }
+    .hljs-deletion { color: #f87171; background-color: rgba(239, 68, 68, 0.14); }`
+      : `
+    .hljs-comment, .hljs-quote { color: #64748b; font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #7c3aed; }
+    .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #c2410c; }
+    .hljs-string, .hljs-doctag { color: #15803d; }
+    .hljs-title, .hljs-section, .hljs-selector-id { color: #1d4ed8; }
+    .hljs-type, .hljs-class .hljs-title, .hljs-built_in { color: #b45309; }
+    .hljs-attr, .hljs-attribute, .hljs-name { color: #0369a1; }
+    .hljs-meta, .hljs-symbol, .hljs-bullet, .hljs-link { color: #be185d; }
+    .hljs-addition { color: #15803d; background-color: rgba(22, 163, 74, 0.12); }
+    .hljs-deletion { color: #b91c1c; background-color: rgba(220, 38, 38, 0.12); }`
+    : `
+    .hljs-comment, .hljs-quote { color: #64748b; font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #7c3aed; }
+    .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #c2410c; }
+    .hljs-string, .hljs-doctag { color: #15803d; }
+    .hljs-title, .hljs-section, .hljs-selector-id { color: #1d4ed8; }
+    .hljs-type, .hljs-class .hljs-title, .hljs-built_in { color: #b45309; }
+    .hljs-attr, .hljs-attribute, .hljs-name { color: #0369a1; }
+    .hljs-meta, .hljs-symbol, .hljs-bullet, .hljs-link { color: #be185d; }
+    .hljs-addition { color: #15803d; background-color: rgba(22, 163, 74, 0.12); }
+    .hljs-deletion { color: #b91c1c; background-color: rgba(220, 38, 38, 0.12); }
+    body.vscode-dark .hljs-comment, body.vscode-dark .hljs-quote,
+    body.vscode-high-contrast .hljs-comment, body.vscode-high-contrast .hljs-quote { color: #94a3b8; }
+    body.vscode-dark .hljs-keyword, body.vscode-dark .hljs-selector-tag, body.vscode-dark .hljs-subst,
+    body.vscode-high-contrast .hljs-keyword, body.vscode-high-contrast .hljs-selector-tag { color: #c084fc; }
+    body.vscode-dark .hljs-number, body.vscode-dark .hljs-literal, body.vscode-dark .hljs-variable,
+    body.vscode-high-contrast .hljs-number, body.vscode-high-contrast .hljs-literal { color: #fb923c; }
+    body.vscode-dark .hljs-string, body.vscode-dark .hljs-doctag,
+    body.vscode-high-contrast .hljs-string { color: #86efac; }
+    body.vscode-dark .hljs-title, body.vscode-dark .hljs-section,
+    body.vscode-high-contrast .hljs-title { color: #60a5fa; }
+    body.vscode-dark .hljs-type, body.vscode-dark .hljs-built_in,
+    body.vscode-high-contrast .hljs-type, body.vscode-high-contrast .hljs-built_in { color: #fbbf24; }
+    body.vscode-dark .hljs-attr, body.vscode-dark .hljs-attribute, body.vscode-dark .hljs-name,
+    body.vscode-high-contrast .hljs-attr { color: #7dd3fc; }
+    body.vscode-dark .hljs-meta, body.vscode-dark .hljs-symbol, body.vscode-dark .hljs-bullet,
+    body.vscode-high-contrast .hljs-meta { color: #f472b6; }
+    body.vscode-dark .hljs-addition { color: #4ade80; background-color: rgba(34, 197, 94, 0.14); }
+    body.vscode-dark .hljs-deletion { color: #f87171; background-color: rgba(239, 68, 68, 0.14); }`;
 
   const fullHtml = `<!DOCTYPE html>
 <html lang="en">
@@ -1464,10 +1973,93 @@ export function markdownToHtml(
     details[open] > summary {
       margin-bottom: 0.75em;
     }
+    .mdx-task-list {
+      list-style: none;
+      padding-left: 1.4em;
+    }
+    .mdx-task-item {
+      list-style: none;
+    }
+    .mdx-task-checkbox {
+      margin-right: 0.45em;
+      vertical-align: middle;
+      accent-color: var(--vscode-textLink-foreground);
+    }
+    .mdx-callout {
+      margin: 1em 0;
+      padding: 0.75em 1em;
+      border-left: 4px solid var(--vscode-textLink-foreground);
+      border-radius: 6px;
+      background-color: var(--vscode-textBlockQuote-background);
+    }
+    .mdx-callout-title {
+      font-weight: 700;
+      font-size: 0.9em;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.35em;
+      color: var(--vscode-textLink-foreground);
+    }
+    .mdx-callout p:first-of-type {
+      margin-top: 0;
+    }
+    .mdx-callout p:last-of-type {
+      margin-bottom: 0;
+    }
+    .mdx-callout-tip {
+      border-left-color: var(--vscode-testing-iconPassed, #16a34a);
+    }
+    .mdx-callout-tip .mdx-callout-title {
+      color: var(--vscode-testing-iconPassed, #16a34a);
+    }
+    .mdx-callout-important {
+      border-left-color: #8b5cf6;
+    }
+    .mdx-callout-important .mdx-callout-title {
+      color: #8b5cf6;
+    }
+    .mdx-callout-warning {
+      border-left-color: var(--vscode-testing-iconQueued, #d97706);
+    }
+    .mdx-callout-warning .mdx-callout-title {
+      color: var(--vscode-testing-iconQueued, #d97706);
+    }
+    .mdx-callout-caution {
+      border-left-color: var(--vscode-errorForeground, #dc2626);
+    }
+    .mdx-callout-caution .mdx-callout-title {
+      color: var(--vscode-errorForeground, #dc2626);
+    }
+    .mdx-page-break {
+      page-break-before: always;
+      break-before: page;
+      height: 0;
+      margin: 0;
+      padding: 0;
+    }
+    ${hljsThemeCss}
+    @media print {
+      h1, h2, h3, h4, h5, h6 {
+        page-break-after: avoid;
+        break-after: avoid;
+      }
+      .mdx-code-block,
+      .mdx-callout,
+      blockquote,
+      figure,
+      .mermaid {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      tr, img {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+    }
     ${customCss}
   </style>
   <!-- KaTeX for Math -->
-  <link rel="stylesheet" href="${escapeHtml(katexCssHref)}">
+  ${katexCssTag}
   <!-- Mermaid -->
   ${mermaidScriptTag}
   ${mermaidInit}

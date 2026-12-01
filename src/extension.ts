@@ -1,8 +1,11 @@
 import * as vscode from 'vscode';
 import {
+  batchExportDocx,
+  batchExportPdf,
   convertDocxToMd,
   exportDocx,
   exportDocxToPdf,
+  exportHtml,
   exportJpeg,
   exportPdf,
   exportPng,
@@ -36,6 +39,15 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   const exportPngCommand = vscode.commands.registerCommand('mdxExporter.exportPng', exportPng);
   const exportJpegCommand = vscode.commands.registerCommand('mdxExporter.exportJpeg', exportJpeg);
+  const exportHtmlCommand = vscode.commands.registerCommand('mdxExporter.exportHtml', exportHtml);
+  const batchExportPdfCommand = vscode.commands.registerCommand(
+    'mdxExporter.batchExportPdf',
+    batchExportPdf
+  );
+  const batchExportDocxCommand = vscode.commands.registerCommand(
+    'mdxExporter.batchExportDocx',
+    batchExportDocx
+  );
   const docxToPdfCommand = vscode.commands.registerCommand('mdxExporter.docxToPdf', exportDocxToPdf);
   const docxToMarkdownCommand = vscode.commands.registerCommand(
     'mdxExporter.docxToMarkdown',
@@ -53,6 +65,9 @@ export function activate(context: vscode.ExtensionContext): void {
     quickExportDocxCommand,
     exportPngCommand,
     exportJpegCommand,
+    exportHtmlCommand,
+    batchExportPdfCommand,
+    batchExportDocxCommand,
     docxToPdfCommand,
     docxToMarkdownCommand,
     pdfViewerProvider

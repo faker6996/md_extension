@@ -27,7 +27,7 @@ export interface MdxExporterConfig {
   jpegQuality: number;
 }
 
-export type ExportFormat = 'pdf' | 'docx' | 'png' | 'jpeg';
+export type ExportFormat = 'pdf' | 'docx' | 'png' | 'jpeg' | 'html';
 
 function stripWrappingQuotes(value: string): string {
   const trimmed = value.trim();
@@ -160,6 +160,7 @@ export function getDefaultOutputPath(
     docx: '.docx',
     png: '.png',
     jpeg: '.jpg',
+    html: '.html',
   };
   return getDefaultOutputPathForExtension(inputPath, extMap[format], config);
 }
@@ -173,6 +174,7 @@ export async function showSaveDialog(
     docx: { label: 'Word Document', ext: ['docx'] },
     png: { label: 'PNG Image', ext: ['png'] },
     jpeg: { label: 'JPEG Image', ext: ['jpg', 'jpeg'] },
+    html: { label: 'HTML Document', ext: ['html', 'htm'] },
   };
 
   const filter = filterMap[format];

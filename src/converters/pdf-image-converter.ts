@@ -333,6 +333,8 @@ export async function htmlToPdf(
           left: options.margin,
         },
         printBackground: true,
+        outline: true,
+        tagged: true,
         displayHeaderFooter: options.displayHeaderFooter ?? false,
         headerTemplate,
         footerTemplate,

@@ -16,6 +16,8 @@ export class MarkdownPreviewPanel {
   private document: vscode.TextDocument | undefined;
   private disposables: vscode.Disposable[] = [];
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
+  private scrollSyncTimer: ReturnType<typeof setTimeout> | undefined;
+  private ignoreEditorScrollUntil = 0;
   private updatePending = false;
   private disposed = false;
 
@@ -111,6 +113,116 @@ export class MarkdownPreviewPanel {
       null,
       this.disposables
     );
+
+    vscode.window.onDidChangeTextEditorVisibleRanges(
+      (event) => {
+        if (
+          !this.document ||
+          !this.panel.visible ||
+          Date.now() < this.ignoreEditorScrollUntil ||
+          event.textEditor.document.uri.toString() !== this.document.uri.toString() ||
+          event.visibleRanges.length === 0
+        ) {
+          return;
+        }
+
+        const topLine = event.visibleRanges[0].start.line;
+        if (this.scrollSyncTimer) {
+          clearTimeout(this.scrollSyncTimer);
+        }
+        this.scrollSyncTimer = setTimeout(() => {
+          this.scrollSyncTimer = undefined;
+          if (!this.disposed && this.panel.visible) {
+            void this.panel.webview.postMessage({ type: 'scrollToLine', line: topLine });
+          }
+        }, 50);
+      },
+      null,
+      this.disposables
+    );
+
+    this.panel.webview.onDidReceiveMessage(
+      (message: unknown) => {
+        if (typeof message !== 'object' || message === null || !('type' in message)) {
+          return;
+        }
+        const payload = message as { type?: unknown; line?: unknown; href?: unknown };
+
+        if (payload.type === 'previewScrolled' && typeof payload.line === 'number') {
+          this.scrollEditorToLine(payload.line);
+          return;
+        }
+
+        if (payload.type === 'openLink' && typeof payload.href === 'string') {
+          void this.handlePreviewLink(payload.href);
+        }
+      },
+      null,
+      this.disposables
+    );
+  }
+
+  private scrollEditorToLine(line: number): void {
+    if (!this.document || !Number.isFinite(line)) {
+      return;
+    }
+
+    const editor = vscode.window.visibleTextEditors.find(
+      (candidate) => candidate.document.uri.toString() === this.document?.uri.toString()
+    );
+    if (!editor) {
+      return;
+    }
+
+    const clampedLine = Math.max(0, Math.min(Math.floor(line), Math.max(0, editor.document.lineCount - 1)));
+    this.ignoreEditorScrollUntil = Date.now() + 250;
+    const targetRange = new vscode.Range(clampedLine, 0, clampedLine, 0);
+    editor.revealRange(targetRange, vscode.TextEditorRevealType.AtTop);
+  }
+
+  private async handlePreviewLink(href: string): Promise<void> {
+    const trimmed = href.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    if (/^(https?:|mailto:)/i.test(trimmed)) {
+      try {
+        await vscode.env.openExternal(vscode.Uri.parse(trimmed));
+      } catch {
+        // Ignore invalid external URLs.
+      }
+      return;
+    }
+
+    if (!this.document || this.document.uri.scheme === 'untitled') {
+      return;
+    }
+
+    const baseDir = path.dirname(this.document.uri.fsPath);
+    const [rawPath] = trimmed.split('#');
+    const [pathOnly] = rawPath.split('?');
+    if (!pathOnly) {
+      return;
+    }
+
+    let decodedPath = pathOnly;
+    try {
+      decodedPath = decodeURIComponent(pathOnly);
+    } catch {
+      // Keep raw path.
+    }
+
+    const targetPath = path.isAbsolute(decodedPath)
+      ? decodedPath
+      : path.resolve(baseDir, decodedPath);
+    const targetUri = this.resolveFileSystemResourceUri(targetPath);
+
+    try {
+      await vscode.commands.executeCommand('vscode.open', targetUri);
+    } catch {
+      // Ignore missing or unopenable target paths.
+    }
   }
 
   public update(document: vscode.TextDocument): void {
@@ -186,6 +298,10 @@ export class MarkdownPreviewPanel {
     if (this.updateTimer) {
       clearTimeout(this.updateTimer);
       this.updateTimer = undefined;
+    }
+    if (this.scrollSyncTimer) {
+      clearTimeout(this.scrollSyncTimer);
+      this.scrollSyncTimer = undefined;
     }
     if (!this.panel.visible) {
       return;
@@ -345,6 +461,10 @@ export class MarkdownPreviewPanel {
     if (this.updateTimer) {
       clearTimeout(this.updateTimer);
       this.updateTimer = undefined;
+    }
+    if (this.scrollSyncTimer) {
+      clearTimeout(this.scrollSyncTimer);
+      this.scrollSyncTimer = undefined;
     }
 
     while (this.disposables.length) {

@@ -213,6 +213,20 @@ async function runExport(
     return;
   }
 
+  if (format === 'html') {
+    const html = markdownToHtml(content, baseDir, config.styles, false, {
+      allowRawHtml: false,
+      renderTarget: 'html',
+      themeMode,
+      contentWidth,
+      plantUmlServerUrl: config.plantUmlServerUrl,
+      inlineKatexCss: true,
+    });
+    logLine(`[html] Exporting standalone HTML to ${outputPath}`);
+    await fs.promises.writeFile(outputPath, html, 'utf-8');
+    return;
+  }
+
   const docxOptions: DocxOptions = {
     baseDir,
     browserExecutablePath: config.browserExecutablePath,
@@ -341,6 +355,138 @@ async function exportMarkdown(
   await showSuccessMessage(outputPath, config);
 }
 
+const BATCH_IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'out',
+  'dist',
+  'build',
+  '.vscode',
+  '.vscode-test',
+]);
+
+async function collectMarkdownFilesRecursive(targetPath: string, results: Set<string>): Promise<void> {
+  let stats: fs.Stats;
+  try {
+    stats = await fs.promises.stat(targetPath);
+  } catch {
+    return;
+  }
+
+  if (stats.isFile()) {
+    if (isMarkdownFile(vscode.Uri.file(targetPath))) {
+      results.add(targetPath);
+    }
+    return;
+  }
+
+  if (!stats.isDirectory()) {
+    return;
+  }
+
+  const entries = await fs.promises.readdir(targetPath, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isDirectory() && BATCH_IGNORED_DIRS.has(entry.name)) {
+      continue;
+    }
+    await collectMarkdownFilesRecursive(path.join(targetPath, entry.name), results);
+  }
+}
+
+async function resolveBatchInputFiles(
+  resourceUri?: vscode.Uri,
+  selectedUris?: vscode.Uri[]
+): Promise<string[]> {
+  const candidates = selectedUris && selectedUris.length > 0
+    ? selectedUris
+    : resourceUri
+      ? [resourceUri]
+      : vscode.workspace.workspaceFolders?.map((folder) => folder.uri) ?? [];
+
+  const collected = new Set<string>();
+  for (const uri of candidates) {
+    await collectMarkdownFilesRecursive(uri.fsPath, collected);
+  }
+
+  return Array.from(collected).sort((a, b) => a.localeCompare(b));
+}
+
+async function batchExportMarkdown(
+  format: 'pdf' | 'docx',
+  resourceUri?: vscode.Uri,
+  selectedUris?: vscode.Uri[]
+): Promise<void> {
+  const config = getConfig();
+  logLine(`--- Batch Export ${format.toUpperCase()} @ ${new Date().toISOString()} ---`);
+
+  if (format === 'pdf' && !checkChromeAvailable(config.browserExecutablePath)) {
+    logLine('[chrome] not found');
+    await showChromeInstallInstructions(config.browserExecutablePath);
+    return;
+  }
+
+  const inputFiles = await resolveBatchInputFiles(resourceUri, selectedUris);
+  if (inputFiles.length === 0) {
+    void vscode.window.showWarningMessage('No Markdown files found to batch export.');
+    return;
+  }
+
+  let succeeded = 0;
+  let failed = 0;
+  let cancelled = false;
+
+  await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: `Batch exporting to ${format.toUpperCase()}`,
+      cancellable: true,
+    },
+    async (progress, token) => {
+      const increment = 100 / inputFiles.length;
+      for (let idx = 0; idx < inputFiles.length; idx++) {
+        if (token.isCancellationRequested) {
+          cancelled = true;
+          break;
+        }
+
+        const inputPath = inputFiles[idx];
+        const fileName = path.basename(inputPath);
+        progress.report({
+          increment,
+          message: `(${idx + 1}/${inputFiles.length}) ${fileName}`,
+        });
+
+        try {
+          const outputPath = getDefaultOutputPath(inputPath, format, config);
+          await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
+          await runExport(inputPath, outputPath, format, config);
+          succeeded += 1;
+        } catch (error) {
+          failed += 1;
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          logLine(`[batch-${format}] failed for ${inputPath}: ${errorMessage}`);
+        }
+      }
+    }
+  );
+
+  const suffix = cancelled ? ' (cancelled)' : '';
+  if (failed > 0) {
+    const choice = await vscode.window.showWarningMessage(
+      `Batch export finished${suffix}: ${succeeded} succeeded, ${failed} failed.`,
+      'Open Logs'
+    );
+    if (choice === 'Open Logs') {
+      showLogs();
+    }
+    return;
+  }
+
+  void vscode.window.showInformationMessage(
+    `Batch export complete${suffix}: ${succeeded} ${format.toUpperCase()} file(s) exported.`
+  );
+}
+
 export async function exportPdf(resourceUri?: vscode.Uri): Promise<void> {
   await exportMarkdown('pdf', resourceUri);
 }
@@ -363,4 +509,22 @@ export async function exportPng(resourceUri?: vscode.Uri): Promise<void> {
 
 export async function exportJpeg(resourceUri?: vscode.Uri): Promise<void> {
   await exportMarkdown('jpeg', resourceUri);
+}
+
+export async function exportHtml(resourceUri?: vscode.Uri): Promise<void> {
+  await exportMarkdown('html', resourceUri);
+}
+
+export async function batchExportPdf(
+  resourceUri?: vscode.Uri,
+  selectedUris?: vscode.Uri[]
+): Promise<void> {
+  await batchExportMarkdown('pdf', resourceUri, selectedUris);
+}
+
+export async function batchExportDocx(
+  resourceUri?: vscode.Uri,
+  selectedUris?: vscode.Uri[]
+): Promise<void> {
+  await batchExportMarkdown('docx', resourceUri, selectedUris);
 }

@@ -32,7 +32,7 @@ export function parseInlineMarkdownSegments(text: string): InlineMarkdownSegment
 
   const segments: InlineMarkdownSegment[] = [];
   const pattern =
-    /(\[!\[[^\]]*]\([^)]+\)\]\([^)]+\)|!\[[^\]]*]\([^)]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+    /(\[!\[[^\]]*]\([^)]+\)\]\([^)]+\)|!\[[^\]]*]\([^)]+\)|\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -62,8 +62,12 @@ export function parseInlineMarkdownSegments(text: string): InlineMarkdownSegment
           src: imageMatch[2],
         });
       }
+    } else if (matched.startsWith('***') && matched.endsWith('***')) {
+      segments.push({ type: 'boldItalic', text: matched.slice(3, -3) });
     } else if (matched.startsWith('**') && matched.endsWith('**')) {
       segments.push({ type: 'bold', text: matched.slice(2, -2) });
+    } else if (matched.startsWith('~~') && matched.endsWith('~~')) {
+      segments.push({ type: 'strike', text: matched.slice(2, -2) });
     } else if (matched.startsWith('*') && matched.endsWith('*')) {
       segments.push({ type: 'italic', text: matched.slice(1, -1) });
     } else if (matched.startsWith('`') && matched.endsWith('`')) {
@@ -122,11 +126,28 @@ export async function processInlineMarkdown(
 
   for (const segment of segments) {
     switch (segment.type) {
+      case 'boldItalic':
+        runs.push(
+          new TextRun({
+            text: segment.text,
+            bold: true,
+            italics: true,
+          })
+        );
+        break;
       case 'bold':
         runs.push(
           new TextRun({
             text: segment.text,
             bold: true,
+          })
+        );
+        break;
+      case 'strike':
+        runs.push(
+          new TextRun({
+            text: segment.text,
+            strike: true,
           })
         );
         break;

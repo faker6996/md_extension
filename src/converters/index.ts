@@ -11,4 +11,4 @@ export type { PdfOptions, ImageOptions } from './pdf-image-converter';
 
 export { findChromePath } from './chrome-path';
 
-export { docxToHtml, docxToMarkdown } from './docx-converter';
+export { docxToHtml, docxToMarkdown, htmlToMarkdown } from './docx-converter';

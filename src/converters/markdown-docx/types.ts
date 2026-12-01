@@ -12,6 +12,13 @@ export interface DiagramImage {
   height: number;
 }
 
+export interface MarkdownListItem {
+  text: string;
+  level: number;
+  ordered: boolean;
+  checked?: boolean;
+}
+
 export interface MarkdownBlock {
   type:
     | 'heading'
@@ -21,13 +28,16 @@ export interface MarkdownBlock {
     | 'list'
     | 'table'
     | 'blockquote'
+    | 'callout'
     | 'hr'
     | 'image';
   level?: number;
   content?: string;
   language?: string;
+  calloutType?: 'note' | 'tip' | 'important' | 'warning' | 'caution';
   diagramType?: 'mermaid' | 'plantuml';
   items?: string[];
+  listItems?: MarkdownListItem[];
   ordered?: boolean;
   rows?: string[][];
   src?: string;
@@ -36,7 +46,7 @@ export interface MarkdownBlock {
 }
 
 export interface InlineMarkdownSegment {
-  type: 'text' | 'bold' | 'italic' | 'code' | 'link' | 'image' | 'imageLink';
+  type: 'text' | 'bold' | 'italic' | 'boldItalic' | 'strike' | 'code' | 'link' | 'image' | 'imageLink';
   text: string;
   src?: string;
   href?: string;

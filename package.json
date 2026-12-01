@@ -77,6 +77,21 @@
         "command": "mdxExporter.exportJpeg",
         "title": "MDX: Export to JPEG",
         "icon": "$(file-media)"
+      },
+      {
+        "command": "mdxExporter.exportHtml",
+        "title": "MDX: Export to HTML",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "mdxExporter.batchExportPdf",
+        "title": "MDX: Batch Export to PDF",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "mdxExporter.batchExportDocx",
+        "title": "MDX: Batch Export to DOCX",
+        "icon": "$(file-text)"
       }
     ],
     "keybindings": [
@@ -136,6 +151,16 @@
         {
           "command": "mdxExporter.exportJpeg",
           "when": "editorLangId == markdown"
+        },
+        {
+          "command": "mdxExporter.exportHtml",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "mdxExporter.batchExportPdf"
+        },
+        {
+          "command": "mdxExporter.batchExportDocx"
         }
       ],
       "explorer/context": [
@@ -168,6 +193,21 @@
           "command": "mdxExporter.exportJpeg",
           "when": "resourceLangId == markdown",
           "group": "mdxExporter@6"
+        },
+        {
+          "command": "mdxExporter.exportHtml",
+          "when": "resourceLangId == markdown",
+          "group": "mdxExporter@7"
+        },
+        {
+          "command": "mdxExporter.batchExportPdf",
+          "when": "explorerResourceIsFolder || resourceLangId == markdown",
+          "group": "mdxExporter@8"
+        },
+        {
+          "command": "mdxExporter.batchExportDocx",
+          "when": "explorerResourceIsFolder || resourceLangId == markdown",
+          "group": "mdxExporter@9"
         }
       ],
       "editor/title": [
@@ -383,6 +423,7 @@
   },
   "dependencies": {
     "docx": "^8.5.0",
+    "highlight.js": "^11.12.0",
     "katex": "^0.16.27",
     "mammoth": "^1.11.0",
     "markdown-it": "^14.3.0",

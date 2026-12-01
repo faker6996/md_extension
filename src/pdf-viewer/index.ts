@@ -304,6 +304,11 @@ export class PdfViewerProvider implements vscode.CustomReadonlyEditorProvider<Pd
           if (isAllowedExternalUrl(payload.url)) {
             void vscode.env.openExternal(vscode.Uri.parse(payload.url));
           }
+          return;
+        }
+
+        if (payload.type === 'openInSystem') {
+          void vscode.env.openExternal(document.uri);
         }
       },
       null,

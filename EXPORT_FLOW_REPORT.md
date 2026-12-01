@@ -19,19 +19,21 @@ flowchart LR
     DocxEngine --> DOCX["DOCX Output"]
 ```
 
-## Current State (`v0.3.40`)
+## Current State (`v0.3.40+`)
 
 ### Strengths
 
-- Preview rendering supports README-style safe HTML, horizontal badge rows, local relative image rewriting (`asWebviewUri`), bundled Mermaid, offline KaTeX math, and code-block copy controls.
-- PDF and image export share the same render-profile-aware `markdownToHtml()` renderer, theme model (`matchPreview` / `light` / `dark`), and width model (`matchPreview` / `fluid` / `readable`).
+- Preview rendering supports README-style safe HTML, horizontal badge rows, local relative image rewriting (`asWebviewUri`), syntax highlighting (`highlight.js`), GFM task lists, GitHub callouts, YAML frontmatter stripping, heading anchor IDs, two-way scroll sync, bundled Mermaid, offline KaTeX math, and code-block copy controls.
+- Post-render HTML sanitization with per-render trusted placeholders protects against raw HTML XSS without corrupting Markdown blockquotes, callouts, KaTeX math, or code-block generics.
+- PDF and image export share the same render-profile-aware `markdownToHtml()` renderer, theme model (`matchPreview` / `light` / `dark`), and width model (`matchPreview` / `fluid` / `readable`), plus print pagination rules, `<!-- pagebreak -->` support, and native PDF Outline (`outline: true`).
+- Standalone HTML export (`mdxExporter.exportHtml`) and cancellable Batch Export (`batchExportPdf`, `batchExportDocx`) expand export workflows without external CLI dependencies.
 - PDF and image exports write atomically via temporary files and handle stalled/offline external resources gracefully without hanging or corrupting open output files.
 - PDF/PNG/JPEG exports and DOCX diagram rendering all reuse a shared Puppeteer browser pool with connection health checks and idle shutdown, closing pages reliably after each job.
-- DOCX export supports HTML alignment containers, inline image badges, `10s` remote image fetch timeouts, raster magic-byte validation (preventing SVG payloads from corrupting `.docx` files), and diagram round-trip markers.
+- DOCX export supports HTML alignment containers, nested lists, task lists, GitHub callouts, `~~strikethrough~~`, `***bold-italic***`, inline image badges, `10s` remote image fetch timeouts, raster magic-byte validation, and diagram round-trip markers; `DOCX → Markdown` preserves GFM tables, ordered lists, and strikethrough.
 - Browser detection supports explicit executable-path override (`browserExecutablePath`), environment variables, OS install paths, and `PATH` lookup.
 - PlantUML rendering supports a configurable self-hosted server URL or empty-string fallback to keep source blocks visible offline.
-- Built-in PDF Viewer bundles ESM `pdf.worker.min.js`, `cmaps/`, `standard_fonts/`, `wasm/`, and `iccs/`, uses same-origin `Blob` worker initialization + binary host fallback, supports `retainContextWhenHidden`, in-place reload, `ResizeObserver` fit-width recalculation, and scoped styles.
-- Automated test suite (38 tests) covers unit/integration cases, light/dark visual regression snapshots (`pixelmatch`), DOCX round-trip, and cross-origin/fake-worker/binary-fallback PDF Viewer flows.
+- Built-in PDF Viewer bundles ESM `pdf.worker.min.js`, `cmaps/`, `standard_fonts/`, `wasm/`, and `iccs/`, uses same-origin `Blob` worker initialization + binary host fallback, supports `retainContextWhenHidden`, in-place reload, `ResizeObserver` fit-width recalculation, collapsible Outline sidebar, Fit page, Rotate 90°, Dark reading mode, system viewer shortcut, and scoped styles.
+- Automated test suite (43 tests) covers unit/integration cases, light/dark visual regression snapshots (`pixelmatch`), DOCX round-trip, and cross-origin/fake-worker/binary-fallback PDF Viewer flows.
 
 ### Known Boundaries
 

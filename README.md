@@ -46,15 +46,14 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 <tr>
 <td width="50%" valign="top">
 
-### 📕 PDF Export
+### 📕 PDF & HTML Export
 
 - Preview-matched theme (`matchPreview` / `light` / `dark`) and width modes
-- Code block cards with auto wide-page landscape mode for long lines
-- Bundled Mermaid diagrams & configurable PlantUML
-- Offline KaTeX math equations & emoji support
-- Custom headers & footers (`%%ISO-DATE%%`, page numbers)
-- Atomic file writes so open PDF tabs reload cleanly
-- Page formats: A3, A4, A5, Letter, Legal
+- Syntax-highlighted code block cards (`highlight.js`) with auto wide-page landscape mode
+- Bundled Mermaid diagrams, offline KaTeX math, GFM task lists, GitHub callouts, and YAML frontmatter stripping
+- Native PDF Document Outline (bookmarks), print pagination rules, and manual `<!-- pagebreak -->` support
+- Custom headers & footers (`%%ISO-DATE%%`, page numbers) and atomic file writes
+- Standalone **Export to HTML** and **Batch Export** (folder or multi-select `.md` → PDF/DOCX)
 
 </td>
 <td width="50%" valign="top">
@@ -62,8 +61,8 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 ### 📘 DOCX Export
 
 - Semantic Word heading styles (`h1`–`h6`) & HTML alignment (`<div align="...">`)
-- Bold, italic, inline code, clickable hyperlinks
-- Formatted tables, blockquotes, ordered & unordered lists
+- Bold, italic, ***bold-italic***, ~~strikethrough~~, inline code, clickable hyperlinks
+- Formatted tables, blockquotes, GitHub callouts, nested lists & task lists
 - Embedded raster images (PNG/JPEG/GIF/BMP) with aspect-ratio scaling
 - Rendered Mermaid & PlantUML diagrams (when Chrome/Edge is available) with round-trip markers
 - **Works even without Chrome** (diagrams gracefully fall back to code blocks)
@@ -86,8 +85,8 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 ### 🔄 DOCX Conversion & PDF Viewer
 
 - **DOCX → PDF** — convert Word docs to PDF
-- **DOCX → Markdown** — extract `.md` (restoring embedded diagram blocks)
-- **Built-in PDF Viewer** — PDF.js with CMap/standard fonts/WASM support, password-protected PDFs, text selection, resize-aware `Fit width`, and in-place reload on file updates
+- **DOCX → Markdown** — extract `.md` with GFM tables, lists, strikethrough & diagram blocks
+- **Built-in PDF Viewer** — PDF.js with CMap/standard fonts/WASM, collapsible **Outline sidebar**, `Fit width` / `Fit page`, **Rotate 90°**, **Dark reading mode**, system viewer / print shortcut, text selection, password PDFs, and in-place auto-reload
 
 </td>
 </tr>
@@ -106,6 +105,9 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 | `MDX: Quick Export to DOCX`     | Quick export Word doc            | `Ctrl+Alt+D` / `Cmd+Alt+D` |
 | `MDX: Export to PNG`            | Export as PNG image              | —                          |
 | `MDX: Export to JPEG`           | Export as JPEG image             | —                          |
+| `MDX: Export to HTML`           | Export standalone HTML document  | —                          |
+| `MDX: Batch Export to PDF`      | Batch export folder/files → PDF  | —                          |
+| `MDX: Batch Export to DOCX`     | Batch export folder/files → DOCX | —                          |
 | `MDX: Convert DOCX to PDF`      | Convert `.docx` → `.pdf`         | —                          |
 | `MDX: Convert DOCX to Markdown` | Convert `.docx` → `.md`          | —                          |
 
@@ -187,6 +189,10 @@ Configure in VS Code Settings (`Ctrl+,` / `Cmd+,`) under **MDX Exporter Lite** (
 - 📊 Bundled Mermaid diagrams (flowchart, sequence, class, Gantt, etc.)
 - 🔬 PlantUML diagrams (`@startuml...@enduml`) with self-hosted or offline fallback
 - ➗ Offline KaTeX math equations (`$x^2$`, `$$\int f(x)dx$$`)
+- 🎨 Syntax highlighting (`highlight.js`) for 35+ languages
+- ☑️ GFM task lists (`- [x]`, `- [ ]`) & GitHub callouts (`> [!NOTE]`, `> [!WARNING]`, etc.)
+- 📑 Heading anchor links (`#section`), YAML frontmatter stripping, and `<!-- pagebreak -->`
+- 🔄 Two-way scroll sync between Markdown Editor and Live Preview
 - 😄 Emoji shortcodes (`:smile:` → 😄)
 - 🧱 Safe HTML subset (`<details>`, `<summary>`, `<div align="center">`)
 

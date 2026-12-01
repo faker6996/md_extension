@@ -242,6 +242,43 @@ void test(
         zoomBefore
       );
 
+      // Fit page, rotate, dark reading mode, and outline sidebar toggle work cleanly.
+      const zoomBeforeFitPage = await page.$eval('#zoomLevel', (element) => element.textContent);
+      await page.click('#fitPage');
+      await page.waitForFunction(
+        (previousZoom) => document.getElementById('zoomLevel')?.textContent !== previousZoom,
+        { timeout: 5_000 },
+        zoomBeforeFitPage
+      );
+      await page.waitForFunction(
+        () => document.querySelectorAll('.pdfViewer .page canvas').length > 0,
+        { timeout: 5_000 }
+      );
+      await page.click('#rotateBtn');
+      await page.waitForFunction(
+        () => document.querySelectorAll('.pdfViewer .page canvas').length > 0,
+        { timeout: 5_000 }
+      );
+      await page.click('#darkModeBtn');
+      assert.equal(
+        await page.$eval('#viewerContainer', (el) => el.classList.contains('dark-reading')),
+        true
+      );
+      assert.equal(
+        await page.$eval('#darkModeBtn', (el) => el.getAttribute('aria-pressed')),
+        'true'
+      );
+      await page.click('#outlineToggle');
+      assert.equal(
+        await page.$eval('#outlineSidebar', (el) => (el as HTMLElement).hidden),
+        false
+      );
+      await page.click('#outlineToggle');
+      assert.equal(
+        await page.$eval('#outlineSidebar', (el) => (el as HTMLElement).hidden),
+        true
+      );
+
       // Pressing Enter immediately after typing (before debounce expires) should find results.
       await page.focus('#searchInput');
       await page.keyboard.type('Mermaid');

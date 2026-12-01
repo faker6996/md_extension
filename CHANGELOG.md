@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Syntax highlighting (`highlight.js`)** for 35+ languages in Markdown Preview, PDF, PNG, JPEG, and HTML exports with light/dark theme palettes
+- **Two-way scroll sync** between the VS Code Markdown editor and Live Preview panel (`data-source-line` mapping)
+- **Heading anchor IDs** (Unicode-friendly with deduplication) plus clickable `#anchor`, external, and relative `.md` links inside Markdown Preview
+- **GFM task lists** (`- [x]`, `- [ ]`), **GitHub-style callouts** (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), **YAML frontmatter stripping**, **print pagination rules**, manual `<!-- pagebreak -->` markers, and native **PDF Document Outline (`outline: true`)**
+- **PDF Viewer toolbar upgrades**: collapsible **Document Outline sidebar**, **Fit page** (`#fitPage`), **Rotate 90°** (`#rotateBtn`), **Dark reading mode** toggle (`#darkModeBtn`), and **Open in system viewer / Print** (`#openSystemBtn`)
+- **DOCX enhancements**: HTML `<table>`, `<ol>`, and `<del>`/`<s>` conversion in `DOCX → Markdown`; nested lists, task lists, GitHub callouts, `~~strikethrough~~`, `***bold-italic***`, and frontmatter stripping in `Markdown → DOCX`
+- **Export to Standalone HTML** (`mdxExporter.exportHtml`) with inlined KaTeX CSS and zero browser requirement
+- **Batch Export** (`mdxExporter.batchExportPdf`, `mdxExporter.batchExportDocx`) for folders and multi-selected Markdown files with cancellable progress reporting
+
 ## [0.3.40] - 2026-11-30
 
 ### Added

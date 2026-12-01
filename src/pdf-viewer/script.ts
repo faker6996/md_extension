@@ -49,6 +49,13 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
       const zoomOutBtn = document.getElementById('zoomOut');
       const zoomInBtn = document.getElementById('zoomIn');
       const fitWidthBtn = document.getElementById('fitWidth');
+      const fitPageBtn = document.getElementById('fitPage');
+      const rotateBtn = document.getElementById('rotateBtn');
+      const darkModeBtn = document.getElementById('darkModeBtn');
+      const outlineToggleBtn = document.getElementById('outlineToggle');
+      const outlineSidebar = document.getElementById('outlineSidebar');
+      const outlineTree = document.getElementById('outlineTree');
+      const openSystemBtn = document.getElementById('openSystemBtn');
       const searchInput = document.getElementById('searchInput');
       const searchPrevBtn = document.getElementById('searchPrev');
       const searchNextBtn = document.getElementById('searchNext');
@@ -161,12 +168,98 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
         zoomOutBtn.disabled = !enabled;
         zoomInBtn.disabled = !enabled;
         fitWidthBtn.disabled = !enabled;
+        if (fitPageBtn) {
+          fitPageBtn.disabled = !enabled;
+        }
+        if (rotateBtn) {
+          rotateBtn.disabled = !enabled;
+        }
+        if (outlineToggleBtn) {
+          outlineToggleBtn.disabled = !enabled;
+        }
         searchInput.disabled = !enabled;
         if (!enabled) {
           searchPrevBtn.disabled = true;
           searchNextBtn.disabled = true;
         }
         updateNavigationControls();
+      }
+
+      function applyDarkReadingMode(enabled) {
+        const active = Boolean(enabled);
+        viewerContainer.classList.toggle('dark-reading', active);
+        if (darkModeBtn) {
+          darkModeBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+      }
+
+      function setOutlineVisible(visible) {
+        if (!outlineSidebar || !outlineToggleBtn) {
+          return;
+        }
+        const open = Boolean(visible);
+        outlineSidebar.hidden = !open;
+        outlineToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+
+      function buildOutlineList(items) {
+        const list = document.createElement('ul');
+        list.className = 'outline-list';
+
+        for (const item of items) {
+          const li = document.createElement('li');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'outline-link';
+          button.textContent = item.title || 'Untitled section';
+          button.title = item.title || '';
+          button.addEventListener('click', () => {
+            if (item.dest && linkService) {
+              void linkService.goToDestination(item.dest);
+            } else if (item.url && /^(https?:|mailto:)/i.test(item.url)) {
+              if (vscode?.postMessage) {
+                vscode.postMessage({ type: 'openExternal', url: item.url });
+              } else {
+                window.open(item.url, '_blank', 'noopener,noreferrer');
+              }
+            }
+          });
+          li.appendChild(button);
+
+          if (Array.isArray(item.items) && item.items.length > 0) {
+            li.appendChild(buildOutlineList(item.items));
+          }
+          list.appendChild(li);
+        }
+
+        return list;
+      }
+
+      async function populateOutline(doc, generation) {
+        if (!outlineTree) {
+          return;
+        }
+        outlineTree.replaceChildren();
+        try {
+          const outline = await doc.getOutline();
+          if (generation !== loadGeneration) {
+            return;
+          }
+          if (Array.isArray(outline) && outline.length > 0) {
+            outlineTree.appendChild(buildOutlineList(outline));
+            return;
+          }
+        } catch {
+          // Fall through to empty state.
+        }
+
+        if (generation !== loadGeneration) {
+          return;
+        }
+        const empty = document.createElement('div');
+        empty.className = 'outline-empty';
+        empty.textContent = 'No outline available.';
+        outlineTree.appendChild(empty);
       }
 
       function updateNavigationControls() {
@@ -210,6 +303,7 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
         return {
           page: hasLoadedDocument() ? pdfViewer.currentPageNumber : Number(getStoredState()?.page) || 1,
           scale: activeScaleMode || normalizeScaleValue(getStoredState()?.scale),
+          rotation: hasLoadedDocument() ? pdfViewer.pagesRotation : Number(getStoredState()?.rotation) || 0,
           scrollRatioY: viewerContainer.scrollTop / scrollHeight,
           scrollLeft: viewerContainer.scrollLeft,
           searchQuery: searchInput.value,
@@ -418,6 +512,11 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
           pendingRestoreState = null;
 
           const savedState = restore ?? getStoredState();
+          const savedRotation = Number(savedState?.rotation);
+          if (Number.isInteger(savedRotation) && savedRotation % 90 === 0 && savedRotation !== 0) {
+            pdfViewer.pagesRotation = ((savedRotation % 360) + 360) % 360;
+          }
+
           const targetScale = normalizeScaleValue(savedState?.scale);
           applyScaleSafely(targetScale);
 
@@ -585,6 +684,7 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
           pdfDocument = doc;
           linkService.setDocument(pdfDocument);
           pdfViewer.setDocument(pdfDocument);
+          void populateOutline(pdfDocument, generation);
         } catch (error) {
           if (generation === loadGeneration) {
             console.error('Unable to load PDF', error);
@@ -674,6 +774,12 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
           bindViewerEvents(eventBus);
           setupResizeObserver();
 
+          const initialStoredState = getStoredState();
+          applyDarkReadingMode(Boolean(initialStoredState?.darkReading));
+          if (openSystemBtn && !vscode?.postMessage) {
+            openSystemBtn.hidden = true;
+          }
+
           vscode?.postMessage?.({ type: 'ready' });
           await loadDocument(currentPdfUrl, { preserveState: false });
         } catch (error) {
@@ -756,6 +862,31 @@ export function buildPdfViewerScript(options: PdfViewerScriptOptions): string {
       });
       fitWidthBtn.addEventListener('click', () => {
         applyScaleSafely('page-width');
+      });
+      fitPageBtn?.addEventListener('click', () => {
+        applyScaleSafely('page-fit');
+      });
+      rotateBtn?.addEventListener('click', () => {
+        if (!hasLoadedDocument()) {
+          return;
+        }
+        const nextRotation = (pdfViewer.pagesRotation + 90) % 360;
+        pdfViewer.pagesRotation = nextRotation;
+        storeState({ rotation: nextRotation });
+      });
+      darkModeBtn?.addEventListener('click', () => {
+        const nextDark = !viewerContainer.classList.contains('dark-reading');
+        applyDarkReadingMode(nextDark);
+        storeState({ darkReading: nextDark });
+      });
+      outlineToggleBtn?.addEventListener('click', () => {
+        if (!outlineSidebar) {
+          return;
+        }
+        setOutlineVisible(outlineSidebar.hidden);
+      });
+      openSystemBtn?.addEventListener('click', () => {
+        vscode?.postMessage?.({ type: 'openInSystem' });
       });
 
       currentPageInput.addEventListener('change', () => {
