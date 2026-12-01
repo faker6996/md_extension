@@ -4,11 +4,11 @@
 
 ### _Your All-in-One Markdown Powerhouse for VS Code_
 
-A lightweight VS Code extension for previewing, exporting, and converting Markdown files — **no external dependencies** needed.
+A lightweight VS Code extension for previewing, exporting, and converting Markdown files — **no external CLI tools** needed.
 
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.85%2B-007ACC?style=for-the-badge&logo=visual-studio-code&logoColor=white)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](LICENSE)
-[![Version](https://img.shields.io/visual-studio-marketplace/v/bachtv.mdx-exporter-lite?style=for-the-badge&label=Version&color=8b5cf6)](https://marketplace.visualstudio.com/items?itemName=bachtv.mdx-exporter-lite)
+[![Version](https://vsmarketplacebadges.dev/version-short/bachtv.mdx-exporter-lite.svg?style=for-the-badge&color=8b5cf6&label=Version)](https://marketplace.visualstudio.com/items?itemName=bachtv.mdx-exporter-lite)
 
 **Export to PDF** · **Export to DOCX** · **Export to PNG/JPEG** · **Built-in PDF Viewer** · **Live Preview**
 
@@ -18,14 +18,14 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 ## ✨ Highlights
 
-|     | Feature                 | Description                                             |
-| --- | ----------------------- | ------------------------------------------------------- |
-| ⚡  | **Zero Setup**          | No Pandoc, no wkhtmltopdf — works right out of the box  |
-| 📊  | **Mermaid & PlantUML**  | Render flowcharts, sequence diagrams, and UML natively  |
-| ➗  | **LaTeX / KaTeX**       | Beautiful math equations with `$...$` and `$$...$$`     |
-| 🔍  | **Built-in PDF Viewer** | Search, copy, and navigate PDFs without leaving VS Code |
-| 🎨  | **Custom CSS**          | Style your exports exactly the way you want             |
-| 🔒  | **Privacy First**       | Zero telemetry, zero data collection                    |
+|     | Feature                 | Description                                                           |
+| --- | ----------------------- | --------------------------------------------------------------------- |
+| ⚡  | **Zero Setup**          | No Pandoc, no wkhtmltopdf — works right out of the box                |
+| 📊  | **Mermaid & PlantUML**  | Bundled offline Mermaid plus configurable/self-hosted PlantUML        |
+| ➗  | **Offline KaTeX Math**  | Bundled KaTeX CSS & fonts for `$...$` and `$$...$$` without CDN calls |
+| 🔍  | **Built-in PDF Viewer** | Search, copy text, zoom, auto-fit on resize, and seamless auto-reload |
+| 🎨  | **Theme & CSS Parity**  | Match active VS Code theme/width or inject custom CSS stylesheets     |
+| 🔒  | **Privacy First**       | Zero telemetry, zero data collection — local processing by default    |
 
 ---
 
@@ -40,7 +40,7 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 ---
 
-## 📦 Export Formats
+## 📦 Export Formats & Viewer
 
 <table>
 <tr>
@@ -48,13 +48,12 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 ### 📕 PDF Export
 
-- Full Markdown rendering
-- Syntax-highlighted code blocks
-- Mermaid & PlantUML diagrams
-- Math equations (KaTeX)
-- Emoji support
-- Custom headers & footers
-- Auto wide-page for long code lines
+- Preview-matched theme (`matchPreview` / `light` / `dark`) and width modes
+- Code block cards with auto wide-page landscape mode for long lines
+- Bundled Mermaid diagrams & configurable PlantUML
+- Offline KaTeX math equations & emoji support
+- Custom headers & footers (`%%ISO-DATE%%`, page numbers)
+- Atomic file writes so open PDF tabs reload cleanly
 - Page formats: A3, A4, A5, Letter, Legal
 
 </td>
@@ -62,13 +61,12 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 ### 📘 DOCX Export
 
-- Proper Word heading styles
-- Bold, italic, inline code
-- Formatted tables
-- Blockquotes with indentation
-- Ordered & unordered lists
-- Embedded images
-- **No Chrome needed!**
+- Semantic Word heading styles (`h1`–`h6`) & HTML alignment (`<div align="...">`)
+- Bold, italic, inline code, clickable hyperlinks
+- Formatted tables, blockquotes, ordered & unordered lists
+- Embedded raster images (PNG/JPEG/GIF/BMP) with aspect-ratio scaling
+- Rendered Mermaid & PlantUML diagrams (when Chrome/Edge is available) with round-trip markers
+- **Works even without Chrome** (diagrams gracefully fall back to code blocks)
 
 </td>
 </tr>
@@ -79,17 +77,17 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 - Full-page screenshot of rendered Markdown
 - Configurable JPEG quality (0–100)
-- Same rendering engine as PDF
-- Perfect for sharing on social media
+- Same render profile, theme, and width engine as PDF & Preview
+- Shared browser session reuse for faster consecutive exports
 
 </td>
 <td width="50%" valign="top">
 
-### 🔄 DOCX Conversion
+### 🔄 DOCX Conversion & PDF Viewer
 
 - **DOCX → PDF** — convert Word docs to PDF
-- **DOCX → Markdown** — extract content as `.md`
-- Right-click any `.docx` in Explorer
+- **DOCX → Markdown** — extract `.md` (restoring embedded diagram blocks)
+- **Built-in PDF Viewer** — PDF.js with CMap/standard fonts/WASM support, password-protected PDFs, text selection, resize-aware `Fit width`, and in-place reload on file updates
 
 </td>
 </tr>
@@ -99,17 +97,17 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 ## 🎯 Commands
 
-| Command                         | Description                      | Shortcut |
-| ------------------------------- | -------------------------------- | -------- |
-| `MDX: Open Preview to Side`     | Live Markdown preview panel      | `Ctrl+K V` / `Cmd+K V` |
-| `MDX: Export to PDF`            | Export with save dialog          | —        |
+| Command                         | Description                      | Shortcut                   |
+| ------------------------------- | -------------------------------- | -------------------------- |
+| `MDX: Open Preview to Side`     | Live Markdown preview panel      | `Ctrl+K V` / `Cmd+K V`     |
+| `MDX: Export to PDF`            | Export with save dialog          | —                          |
 | `MDX: Quick Export to PDF`      | Export to default path instantly | `Ctrl+Alt+P` / `Cmd+Alt+P` |
-| `MDX: Export to DOCX`           | Export as Word document          | —        |
+| `MDX: Export to DOCX`           | Export as Word document          | —                          |
 | `MDX: Quick Export to DOCX`     | Quick export Word doc            | `Ctrl+Alt+D` / `Cmd+Alt+D` |
-| `MDX: Export to PNG`            | Export as PNG image              | —        |
-| `MDX: Export to JPEG`           | Export as JPEG image             | —        |
-| `MDX: Convert DOCX to PDF`      | Convert `.docx` → `.pdf`         | —        |
-| `MDX: Convert DOCX to Markdown` | Convert `.docx` → `.md`          | —        |
+| `MDX: Export to PNG`            | Export as PNG image              | —                          |
+| `MDX: Export to JPEG`           | Export as JPEG image             | —                          |
+| `MDX: Convert DOCX to PDF`      | Convert `.docx` → `.pdf`         | —                          |
+| `MDX: Convert DOCX to Markdown` | Convert `.docx` → `.md`          | —                          |
 
 > 💡 **Tip:** The preview shortcut follows the familiar VS Code Markdown convention. The two quick-export shortcuts are bound by default; the rest stay unbound to keep conflicts low and can be customized in **Keyboard Shortcuts**.
 
@@ -117,47 +115,51 @@ A lightweight VS Code extension for previewing, exporting, and converting Markdo
 
 ## ⚙️ Configuration
 
-Configure in VS Code Settings (`Ctrl+,` / `Cmd+,`) under **MDX Exporter Lite**.
+Configure in VS Code Settings (`Ctrl+,` / `Cmd+,`) under **MDX Exporter Lite** (`mdxExporter.*`).
 
 <details>
-<summary><b>🗂️ General Settings</b></summary>
+<summary><b>🗂️ General & Browser Settings</b></summary>
 
-| Setting                | Type      | Default | Description                                       |
-| ---------------------- | --------- | ------- | ------------------------------------------------- |
-| `outputDirectory`      | `string`  | `""`    | Default output directory (empty = same as source) |
-| `openAfterExport`      | `boolean` | `true`  | Auto-open file after export                       |
-| `saveBeforeExport`     | `boolean` | `true`  | Auto-save before export                           |
-| `formatBeforeExport`   | `boolean` | `true`  | Auto-format before export                         |
-| `quickExportOverwrite` | `boolean` | `false` | Overwrite without prompting on quick export       |
+| Setting                 | Type      | Default | Description                                                                   |
+| ----------------------- | --------- | ------- | ----------------------------------------------------------------------------- |
+| `outputDirectory`       | `string`  | `""`    | Default output directory (empty = alongside source file)                      |
+| `openAfterExport`       | `boolean` | `true`  | Automatically open the exported file after export                             |
+| `saveBeforeExport`      | `boolean` | `true`  | Automatically save the Markdown file before export                            |
+| `formatBeforeExport`    | `boolean` | `true`  | Automatically format the Markdown file before export                          |
+| `quickExportOverwrite`  | `boolean` | `false` | Overwrite existing files without prompting on quick export                    |
+| `browserExecutablePath` | `string`  | `""`    | Optional full path to Chrome, Chromium, or Edge executable (empty = auto)     |
 
 </details>
 
 <details>
-<summary><b>📄 PDF Settings</b></summary>
+<summary><b>📄 PDF & Image Export Settings</b></summary>
 
-| Setting                     | Type      | Default      | Description                                  |
-| --------------------------- | --------- | ------------ | -------------------------------------------- |
-| `pdfPageFormat`             | `string`  | `A4`         | Page format (A4, Letter, Legal, A3, A5)      |
-| `pdfMargin`                 | `string`  | `20mm`       | Page margin (e.g. `20mm`, `1in`)             |
-| `displayHeaderFooter`       | `boolean` | `false`      | Show header/footer in PDF                    |
-| `headerTemplate`            | `string`  | `""`         | HTML template for PDF header                 |
-| `footerTemplate`            | `string`  | _page/total_ | HTML template for PDF footer                 |
-| `autoWidePageForCodeBlocks` | `boolean` | `true`       | Auto switch to wide page for long code lines |
-| `wideLineThreshold`         | `number`  | `140`        | Character threshold for wide-page trigger    |
-| `widePageFormat`            | `string`  | `A3`         | Page format in wide mode                     |
-| `widePageMargin`            | `string`  | `10mm`       | Page margin in wide mode                     |
+| Setting                     | Type      | Default        | Description                                                            |
+| --------------------------- | --------- | -------------- | ---------------------------------------------------------------------- |
+| `pdfPageFormat`             | `string`  | `A4`           | Page format (`A4`, `Letter`, `Legal`, `A3`, `A5`)                      |
+| `pdfMargin`                 | `string`  | `20mm`         | Page margin (e.g. `20mm`, `1in`)                                       |
+| `displayHeaderFooter`       | `boolean` | `false`        | Show header and footer in PDF                                          |
+| `headerTemplate`            | `string`  | `""`           | HTML template for PDF header (`%%ISO-DATE%%`, `%%ISO-TIME%%`, etc.)    |
+| `footerTemplate`            | `string`  | _page/total_   | HTML template for PDF footer                                           |
+| `autoWidePageForCodeBlocks` | `boolean` | `true`         | Auto switch to wide landscape page for long code lines                 |
+| `wideLineThreshold`         | `number`  | `140`          | Line width threshold (min `40`) for wide-page trigger                  |
+| `widePageFormat`            | `string`  | `A3`           | Page format in wide mode                                               |
+| `widePageMargin`            | `string`  | `10mm`         | Page margin in wide mode                                               |
+| `exportTheme`               | `string`  | `matchPreview` | Export theme for PDF/PNG/JPEG (`matchPreview`, `light`, `dark`)        |
+| `exportWidthMode`           | `string`  | `matchPreview` | Export content width (`matchPreview`, `fluid`, `readable`)             |
+| `jpegQuality`               | `number`  | `90`           | JPEG export quality (`0`–`100`)                                        |
 
 </details>
 
 <details>
-<summary><b>🎨 Styling & Preview</b></summary>
+<summary><b>🎨 Styling, Diagrams & Preview</b></summary>
 
-| Setting                    | Type      | Default | Description                         |
-| -------------------------- | --------- | ------- | ----------------------------------- |
-| `styles`                   | `array`   | `[]`    | Custom CSS file paths for exports   |
-| `allowRawHtmlInPreview`    | `boolean` | `false` | Allow raw HTML in preview           |
-| `allowUnsafeEvalInPreview` | `boolean` | `false` | Enable `unsafe-eval` in preview CSP |
-| `jpegQuality`              | `number`  | `90`    | JPEG export quality (0–100)         |
+| Setting                    | Type      | Default                              | Description                                                                   |
+| -------------------------- | --------- | ------------------------------------ | ----------------------------------------------------------------------------- |
+| `styles`                   | `array`   | `[]`                                 | List of custom CSS file paths to apply to preview and exports                 |
+| `plantUmlServerUrl`        | `string`  | `https://www.plantuml.com/plantuml`  | PlantUML server base URL (point to self-hosted, or `""` to keep source blocks)|
+| `allowRawHtmlInPreview`    | `boolean` | `false`                              | Allow raw HTML blocks inside the custom preview                               |
+| `allowUnsafeEvalInPreview` | `boolean` | `false`                              | Enable `unsafe-eval` in preview CSP for strict Mermaid compatibility          |
 
 </details>
 
@@ -173,19 +175,20 @@ Configure in VS Code Settings (`Ctrl+,` / `Cmd+,`) under **MDX Exporter Lite**.
 
 - Headings (`h1`–`h6`)
 - **Bold**, _italic_, `inline code`
-- Code blocks with syntax highlighting
-- Tables, blockquotes, lists
-- Links, images, horizontal rules
+- Code block cards with language labels & copy button in preview
+- Tables, blockquotes, lists, horizontal rules
+- Links, local & remote images, horizontal badge rows
 
 </td>
 <td width="50%" valign="top">
 
 **Extended Features**
 
-- 📊 Mermaid diagrams (flowchart, sequence, etc.)
-- 🔬 PlantUML diagrams (`@startuml...@enduml`)
-- ➗ Math equations (`$x^2$`, `$$\int f(x)dx$$`)
+- 📊 Bundled Mermaid diagrams (flowchart, sequence, class, Gantt, etc.)
+- 🔬 PlantUML diagrams (`@startuml...@enduml`) with self-hosted or offline fallback
+- ➗ Offline KaTeX math equations (`$x^2$`, `$$\int f(x)dx$$`)
 - 😄 Emoji shortcodes (`:smile:` → 😄)
+- 🧱 Safe HTML subset (`<details>`, `<summary>`, `<div align="center">`)
 
 </td>
 </tr>
@@ -195,12 +198,13 @@ Configure in VS Code Settings (`Ctrl+,` / `Cmd+,`) under **MDX Exporter Lite**.
 
 ## 📋 Requirements
 
-| Export Type          | Requires                                                                                                  |
+| Export / Feature     | Requires                                                                                                  |
 | -------------------- | --------------------------------------------------------------------------------------------------------- |
 | **PDF / PNG / JPEG** | [Google Chrome](https://www.google.com/chrome/), [Chromium](https://www.chromium.org/), or Microsoft Edge |
-| **DOCX**             | ✅ Nothing — works immediately!                                                                           |
+| **DOCX**             | ✅ Nothing — works immediately! (Chrome/Edge optional for rendering Mermaid/PlantUML into PNG images)     |
+| **Preview & PDF View** | ✅ Nothing — Mermaid, KaTeX, and PDF.js are bundled locally!                                            |
 
-> 📌 Most systems already have Chrome or Edge installed. The extension auto-detects installed browsers.
+> 📌 Most systems already have Chrome or Edge installed. The extension auto-detects installed browsers via settings, environment variables (`PUPPETEER_EXECUTABLE_PATH`, `CHROME_PATH`), standard OS paths, and `PATH`. You can also set `mdxExporter.browserExecutablePath` explicitly.
 
 ---
 
@@ -209,29 +213,32 @@ Configure in VS Code Settings (`Ctrl+,` / `Cmd+,`) under **MDX Exporter Lite**.
 <details>
 <summary><b>❌ PDF export fails — "Chrome not found"</b></summary>
 
-The extension uses Chrome/Chromium/Edge for PDF generation. Install one of:
+The extension uses Chrome/Chromium/Edge for PDF and image generation. Install one of:
 
 - [Google Chrome](https://www.google.com/chrome/)
 - [Chromium](https://www.chromium.org/)
 - Microsoft Edge (pre-installed on Windows 10/11)
 
+If your browser is in a custom location, set `mdxExporter.browserExecutablePath` in VS Code Settings.
+
 </details>
 
 <details>
-<summary><b>❌ Images not appearing in export</b></summary>
+<summary><b>❌ Images not appearing in export or preview</b></summary>
 
-- Use **relative paths** for images in your Markdown
+- Use **relative paths** (e.g. `./images/diagram.png`) for local images in your Markdown
 - Ensure image files exist at the specified location
 - Check that image file extensions match (case-sensitive on Linux)
+- For DOCX exports, Word embeds raster formats (PNG, JPEG, GIF, BMP); SVG badges gracefully fall back to clickable links/text
 
 </details>
 
 <details>
-<summary><b>❌ Export takes too long</b></summary>
+<summary><b>❌ Export takes too long or runs offline</b></summary>
 
-- Large documents with many images may take extra time
-- Complex tables or diagrams increase processing time
-- Try breaking very large documents into smaller files
+- Mermaid and KaTeX are bundled offline — exports no longer hang waiting on external CDNs
+- If you work offline and use PlantUML blocks, set `mdxExporter.plantUmlServerUrl` to your self-hosted server or `""` to keep PlantUML source blocks visible without network calls
+- Large documents with many high-resolution images take extra processing time
 
 </details>
 
@@ -239,8 +246,8 @@ The extension uses Chrome/Chromium/Edge for PDF generation. Install one of:
 <summary><b>❌ Mermaid diagrams show as raw code</b></summary>
 
 - Make sure you're using fenced code blocks with the `mermaid` language tag
-- If using the preview, you may need to enable `allowUnsafeEvalInPreview`
-- In exports, Mermaid rendering is automatic
+- If using the preview on a strict setup, you can enable `mdxExporter.allowUnsafeEvalInPreview`
+- In PDF/PNG/JPEG exports, Mermaid rendering is automatic using the bundled Mermaid script
 
 </details>
 
@@ -250,20 +257,29 @@ The extension uses Chrome/Chromium/Edge for PDF generation. Install one of:
 
 ```
 src/
-├── extension.ts          # Extension entry point & command registration
-├── logging.ts            # Logging utilities
-├── commands/             # Command handlers (export, preview, convert)
-├── converters/           # Core conversion engines (MD→PDF, MD→DOCX, etc.)
-├── preview/              # Custom WebView preview panel
-├── pdf-viewer/           # Built-in PDF viewer implementation
-└── types/                # TypeScript type definitions
+├── extension.ts          # Extension entry point, command & PDF viewer registration
+├── logging.ts            # Output channel logging utilities
+├── commands/             # Command handlers (export, preview, DOCX conversion, config)
+├── converters/           # Core conversion engines
+│   ├── chrome-path.ts          # Cross-platform Chrome/Chromium/Edge detection
+│   ├── markdown-converter.ts   # Markdown → HTML (markdown-it, KaTeX, Mermaid, sanitize-html)
+│   ├── pdf-image-converter.ts  # Shared Puppeteer pool + atomic PDF/PNG/JPEG output
+│   ├── docx-converter.ts       # Mammoth DOCX → HTML / Markdown (with diagram round-trip)
+│   └── markdown-docx/          # Semantic Markdown → DOCX engine (parser, inline, media, diagram)
+├── preview/              # Custom WebView Markdown preview panel
+├── pdf-viewer/           # Built-in PDF.js custom editor (ESM worker, CMaps, WASM, in-place reload)
+└── types/                # TypeScript ambient module declarations
+scripts/
+├── copy-pdfjs.mjs        # Bundles PDF.js legacy + assets, Mermaid, and offline KaTeX
+├── clean.mjs             # Cleans out/ build directory
+└── update-visual-baselines.ts  # Updates visual regression PNG baselines
 ```
 
 ---
 
 ## 🔐 Privacy
 
-**This extension does not collect any telemetry or user data.** All processing happens locally on your machine.
+**This extension does not collect any telemetry or user data.** All Markdown rendering, KaTeX math, Mermaid diagrams, PDF viewing, and file exports run locally on your machine. The only optional network request is remote PlantUML rendering when `@startuml...@enduml` blocks are present, which you can point to a self-hosted server or disable completely by setting `mdxExporter.plantUmlServerUrl` to `""`.
 
 ---
 

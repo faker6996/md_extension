@@ -1,92 +1,57 @@
-# Export Flow Audit
+# Export & Preview Architecture Audit
 
 ## Goal
 
-Make exported output, especially `PDF`, `PNG`, and `JPEG`, match the preview layout as closely as possible.
+Make exported output (`PDF`, `PNG`, and `JPEG`) match the preview layout as closely as possible while keeping the built-in PDF Viewer, Markdown Preview, and DOCX workflows production-hardened and crash-free.
 
-## Current State
+## Pipeline Overview
+
+```mermaid
+flowchart LR
+    MD["Markdown (.md)"] --> Render["markdownToHtml()"]
+    Render --> Preview["Markdown Preview Webview"]
+    Render --> Chrome["Shared Puppeteer Pool"]
+    Chrome --> PDF["Atomic PDF Export"]
+    Chrome --> IMG["Atomic PNG / JPEG Export"]
+    PDF --> Viewer["Built-in PDF.js Viewer (In-Place Reload)"]
+    MD --> DocxEngine["Semantic DOCX Engine"]
+    DocxEngine --> Chrome
+    DocxEngine --> DOCX["DOCX Output"]
+```
+
+## Current State (`v0.3.40`)
 
 ### Strengths
 
-- Preview rendering is now visually richer and supports README-style HTML, badge rows, Mermaid, and code-block copy controls.
-- PDF and image export now share the same render-profile-aware `markdownToHtml()` renderer, theme model, and width model.
-- DOCX export now supports more HTML-style alignment and inline image badge patterns than before.
-- PDF/PNG/JPEG export reuses a shared browser instance with idle shutdown, so repeated exports avoid unnecessary browser startup cost.
-- Browser detection now supports explicit executable-path override, common environment variables, fixed install paths, and `PATH` lookup.
-- PlantUML rendering can now point to a self-hosted server, or be disabled so source blocks stay visible instead of calling the public service.
-- Export image snapshots now have committed visual baselines with pixel-diff regression tests for light and dark themes.
-- DOCX export now has smoke coverage plus a basic `Markdown -> DOCX -> Markdown` round-trip test for core text content.
+- Preview rendering supports README-style safe HTML, horizontal badge rows, local relative image rewriting (`asWebviewUri`), bundled Mermaid, offline KaTeX math, and code-block copy controls.
+- PDF and image export share the same render-profile-aware `markdownToHtml()` renderer, theme model (`matchPreview` / `light` / `dark`), and width model (`matchPreview` / `fluid` / `readable`).
+- PDF and image exports write atomically via temporary files and handle stalled/offline external resources gracefully without hanging or corrupting open output files.
+- PDF/PNG/JPEG exports and DOCX diagram rendering all reuse a shared Puppeteer browser pool with connection health checks and idle shutdown, closing pages reliably after each job.
+- DOCX export supports HTML alignment containers, inline image badges, `10s` remote image fetch timeouts, raster magic-byte validation (preventing SVG payloads from corrupting `.docx` files), and diagram round-trip markers.
+- Browser detection supports explicit executable-path override (`browserExecutablePath`), environment variables, OS install paths, and `PATH` lookup.
+- PlantUML rendering supports a configurable self-hosted server URL or empty-string fallback to keep source blocks visible offline.
+- Built-in PDF Viewer bundles ESM `pdf.worker.min.js`, `cmaps/`, `standard_fonts/`, `wasm/`, and `iccs/`, uses same-origin `Blob` worker initialization + binary host fallback, supports `retainContextWhenHidden`, in-place reload, `ResizeObserver` fit-width recalculation, and scoped styles.
+- Automated test suite (38 tests) covers unit/integration cases, light/dark visual regression snapshots (`pixelmatch`), DOCX round-trip, and cross-origin/fake-worker/binary-fallback PDF Viewer flows.
 
-### Structural Problems
+### Known Boundaries
 
-1. Preview remains interactive while exported files are intentionally non-interactive, so parity is high but not a literal DOM clone.
-2. DOCX export is semantic, not WYSIWYG, so it should not be treated as the “preview-matching” target.
-3. Visual regression currently covers export snapshots, not the actual VS Code webview surface, so preview-specific host behavior is still inferred via the shared renderer.
-4. Full offline PlantUML rendering is still not built in; the current solution is self-hosted server configuration or source fallback.
+1. Preview remains interactive (copy buttons, live theme switching) while exported files are intentionally non-interactive, so parity is visual rather than a literal DOM clone.
+2. DOCX export is semantic rather than WYSIWYG, so it should not be treated as a pixel-identical preview target.
+3. Full offline PlantUML rendering is not bundled (Java/Graphviz runtime); the supported offline modes are self-hosted `plantUmlServerUrl` or source-block fallback (`""`).
 
-## Recommended Phases
+## Completed Phases
 
-### Phase 1
+### Phases 1–5 (Preview / Export Parity)
 
-- Introduce a shared render profile for preview and export.
-- Let `PDF` and `PNG/JPEG` choose theme from the active VS Code theme.
-- Move export closer to preview layout by using the same content-width model.
+- Unified render profile (`renderTarget`, `themeMode`, `contentWidth`) between preview and PDF/PNG/JPEG export.
+- Unified Mermaid theming and `markdown-it` renderer rules for badge rows and code cards.
+- Added `exportTheme`, `exportWidthMode`, `browserExecutablePath`, and `plantUmlServerUrl` settings.
+- Added shared Puppeteer browser reuse, DOCX smoke/round-trip tests, and light/dark visual regression snapshots.
 
-Status: Implemented in this turn.
+### Phase 6 (`v0.3.40` Production Hardening)
 
-### Phase 2
-
-- Unify Mermaid configuration between preview and export so diagram colors and spacing match.
-- Keep preview interactivity, but use the same visual theme tokens for export.
-- Move export code blocks closer to preview layout without bringing interactive controls into files.
-
-Status: Implemented in this turn.
-
-### Phase 3
-
-- Replace regex-based HTML post-processing with markdown-it renderer rules for badge rows, code cards, and other layout transforms.
-- This reduces fragility and makes preview/export parity more reliable.
-
-Status: Implemented in this turn.
-
-### Phase 4
-
-- Add export theme settings and possibly layout settings:
-  - `matchPreview`
-  - `light`
-  - `dark`
-- Optionally add `readable` vs `fluid` export width modes.
-
-Status: Implemented in this turn.
-
-### Phase 5
-
-- Add end-to-end export fidelity tests:
-  - preview HTML structure tests
-  - image export smoke tests
-  - PDF export smoke tests
-
-Status: Implemented in this turn.
-
-## Practical Product Direction
-
-- Treat preview as the canonical renderer.
-- Treat `PDF`, `PNG`, and `JPEG` as non-interactive renderings of that same visual system.
-- Treat `DOCX` as a semantic export format, not a perfect WYSIWYG preview clone.
-
-## Completed In This Round
-
-- Added this audit report.
-- Began Phase 1 implementation by moving export onto a render-profile model.
-- Matched export theme closer to preview theme.
-- Moved export layout toward the same width strategy as preview.
-- Added Phase 2 export code-block parity so exported HTML/PDF/PNG/JPEG keep the preview-like card layout without copy controls.
-- Added Phase 3 markdown-it token/renderer rules for badge rows and code cards, replacing the most fragile regex HTML rewrites.
-- Added Phase 4 export settings for both theme and width mode so PDF/PNG/JPEG can explicitly use `matchPreview`, `fluid`, or `readable` layout behavior.
-- Added Phase 5 smoke tests that generate real `PNG` and `PDF` exports from preview-grade HTML and verify the files are produced successfully.
-- Added shared browser reuse with idle shutdown for PDF/PNG/JPEG export, reducing repeated Puppeteer startup overhead.
-- Added a dedicated export test that verifies consecutive `PNG` and `PDF` exports reuse the same shared browser session before idle shutdown.
-- Added configurable browser executable override and stronger Chrome/Chromium/Edge auto-detection across PDF/image/DOCX-related render paths.
-- Added configurable PlantUML server routing plus fallback-to-source behavior so preview/export/DOCX flows are no longer hard-wired to the public PlantUML server.
-- Added a visual regression fixture, committed light/dark PNG baselines, pixel-diff snapshot tests, and a baseline update script for export rendering.
-- Added DOCX smoke tests and a basic round-trip assertion so the Word export/import path is now exercised end-to-end in CI-style runs.
+- Fixed PDF Viewer ESM worker & fake-worker fallback crash on VS Code Webviews.
+- Bundled PDF.js `cmaps/`, `standard_fonts/`, `wasm/`, `iccs/` and offline KaTeX CSS/fonts (`out/katex/`).
+- Added in-place PDF reload, binary fallback via `vscode.workspace.fs.readFile`, `ResizeObserver`, external link forwarding, and scoped viewer CSS.
+- Hardened PDF/PNG/JPEG exports with atomic writes and offline timeout resilience.
+- Eliminated Chromium page leaks in DOCX diagram rendering, added raster image validation and fetch timeouts, fixed local relative image paths in Markdown Preview, and added `pathToFileURL` `<base href>` encoding.

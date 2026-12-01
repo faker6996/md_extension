@@ -5,6 +5,89 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.40] - 2026-11-30
+
+### Added
+
+- Bundled PDF.js `cmaps/`, `standard_fonts/`, `wasm/`, and `iccs/` assets for full Vietnamese/CJK CID font, standard-14 font, JPEG2000, and ICC profile support in the built-in PDF viewer
+- Offline bundled KaTeX stylesheet and `.woff2` fonts (`out/katex/`) with server-side `katex.renderToString()` rendering
+- Seamless in-place PDF reload (`postMessage`) preserving page number, zoom scale, scroll position, and active search query when a PDF is overwritten
+- Automatic binary data fallback (`vscode.workspace.fs.readFile`) in the PDF viewer when `vscode-resource` URL fetches fail (e.g. non-`file:` URIs, symlinks, CORS/401)
+- `ResizeObserver` in the PDF viewer to recalculate `page-width` / `page-fit` / `auto` zoom on pane resize and guard against zero-width hidden tabs
+- External hyperlink delegation (`http:`, `https:`, `mailto:`) from the PDF viewer to `vscode.env.openExternal`
+- Active `.docx` tab detection when running DOCX conversion commands from the Command Palette
+- Automated regression tests covering cross-origin PDF loading, blocked Web Worker fallback, host binary fallback, pane resize, in-place reload, KaTeX rendering, base href encoding, and DOCX raster image validation
+
+### Changed
+
+- Built `pdf.worker.min.js` as an ESM bundle (preserving `export { WorkerMessageHandler }`) and loaded it via a same-origin `Blob` URL with direct-URL fallback
+- Enabled `retainContextWhenHidden: true` and `disableRange`/`disableStream` on the built-in PDF viewer to eliminate reload flashes when switching tabs and prevent VS Code range-request errors
+- Updated PDF/PNG/JPEG exports to write atomically via temporary files and recover gracefully from offline/stalled external resources
+- Updated DOCX diagram rendering to reuse the shared Puppeteer export browser via `withSharedExportPage` and always close diagram pages
+- Replaced unscoped CSS selectors in the PDF viewer stylesheet with scoped `.toolbar` / `.message-panel` rules to avoid interfering with PDF form fields
+
+### Fixed
+
+- Fixed critical PDF viewer crash (`Cannot read properties of undefined (reading 'setup')`) when Web Workers fell back to fake worker mode in VS Code Webviews
+- Fixed CSP blocking PDF.js dynamic `FontLoader` styles and KaTeX inline `<span>` styles
+- Fixed PDF viewer search race condition when pressing `Enter` before the input debounce timer elapsed
+- Fixed local relative `<img src="...">` paths not rendering in Markdown Preview by rewriting them to `webview.asWebviewUri(...)`
+- Fixed broken `<base href>` encoding on Windows paths and directories containing spaces or `#` characters
+- Fixed potential DOCX corruption when Markdown linked to remote SVG badges (e.g. `img.shields.io`) by validating raster image magic bytes and adding a `10s` network timeout
+
+## [0.3.39] - 2026-07-16
+
+### Added
+
+- Clean build script (`scripts/clean.mjs`) and comprehensive PDF viewer automated test suite
+- Nonce-based CSP, improved toolbar layout, and accessibility enhancements in the PDF viewer
+
+### Changed
+
+- Added update debouncing (`150ms`) to the Markdown Preview panel to reduce redundant re-renders
+- Improved PDF viewer visual styling and responsive controls
+
+## [0.3.38] - 2026-04-25
+
+### Fixed
+
+- Fixed PDF viewer text selection layer behavior
+
+## [0.3.37] - 2026-04-03
+
+### Changed
+
+- Updated keyboard shortcuts (`Ctrl+K V`, `Ctrl+Alt+P`, `Ctrl+Alt+D`) and refreshed README documentation
+
+## [0.3.34] - [0.3.36]
+
+### Added
+
+- Base64-encoded Mermaid source attributes and improved HTML sanitization for complex diagrams
+- Bundled local Mermaid loading with pinned CDN fallback
+- Visual regression test suite with committed light/dark PNG baselines and update script
+
+## [0.3.31] - [0.3.33]
+
+### Added
+
+- Export render profile settings (`mdxExporter.exportTheme` and `mdxExporter.exportWidthMode`)
+- Horizontal badge/image row grouping via `markdown-it` token rules and preview-matched code block cards
+
+### Fixed
+
+- Fixed Mermaid preview sanitization for escaped diagram sources (such as class diagrams with angle brackets)
+
+## [0.3.22] - [0.3.30]
+
+### Added
+
+- `sanitize-html` integration for safer Markdown HTML rendering
+- HTML alignment container support (`<div align="center">`, `<center>`, `<details>`) across preview and DOCX export
+- Theme-aware Mermaid styling for light and dark VS Code themes
+- Shared Puppeteer browser session reuse with idle shutdown for faster consecutive PDF/PNG/JPEG exports
+- Configurable `mdxExporter.browserExecutablePath` and `mdxExporter.plantUmlServerUrl` settings
+
 ## [0.3.21] - 2026-02-14
 
 ### Added
