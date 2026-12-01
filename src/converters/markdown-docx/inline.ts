@@ -5,7 +5,7 @@ import {
   ParagraphChild,
   TextRun,
 } from 'docx';
-import { getImageDimensions, isSupportedDocxImageBuffer, loadImageBuffer, scaleToFit } from './media';
+import { detectDocxImageType, getImageDimensions, loadImageBuffer, scaleToFit } from './media';
 import type { DocxOptions, InlineMarkdownSegment } from './types';
 
 function normalizeInlineHtml(text: string): string {
@@ -99,7 +99,11 @@ async function createInlineImageRun(
   }
 
   const imageBuffer = await loadImageBuffer(src, options.baseDir);
-  if (!imageBuffer || !isSupportedDocxImageBuffer(imageBuffer)) {
+  if (!imageBuffer) {
+    return null;
+  }
+  const imageType = detectDocxImageType(imageBuffer);
+  if (!imageType) {
     return null;
   }
 
@@ -107,6 +111,7 @@ async function createInlineImageRun(
   const scaled = scaleToFit(dimensions.width, dimensions.height, 320, 40);
 
   return new ImageRun({
+    type: imageType,
     data: imageBuffer,
     transformation: scaled,
     altText: {

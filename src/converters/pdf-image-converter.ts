@@ -227,7 +227,7 @@ export function getSharedExportBrowserState(): {
 async function setPageContentResilient(page: Page, html: string): Promise<void> {
   try {
     await page.setContent(html, {
-      waitUntil: 'networkidle0',
+      waitUntil: 'load',
       timeout: PAGE_CONTENT_TIMEOUT_MS,
     });
   } catch (error) {

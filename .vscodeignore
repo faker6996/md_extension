@@ -6,6 +6,7 @@ src/**
 # Config files
 .vscode/**
 .eslintrc.json
+eslint.config.mjs
 .prettierrc
 tsconfig.json
 .gitignore

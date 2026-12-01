@@ -16,8 +16,8 @@ import { findChromePath } from '../chrome-path';
 import { encodeDiagramMarker, renderDiagramToPngBuffer } from './diagram';
 import { getHeadingLevel, processInlineMarkdown } from './inline';
 import {
+  detectDocxImageType,
   getImageDimensions,
-  isSupportedDocxImageBuffer,
   loadImageBuffer,
   scaleToMaxWidth,
 } from './media';
@@ -104,6 +104,7 @@ export async function markdownToDocx(
                   new Paragraph({
                     children: [
                       new ImageRun({
+                        type: 'png',
                         data: image.data,
                         transformation: {
                           width: scaled.width,
@@ -295,7 +296,8 @@ export async function markdownToDocx(
         case 'image':
           if (block.src) {
             const imageBuffer = await loadImageBuffer(block.src, options.baseDir);
-            if (imageBuffer && isSupportedDocxImageBuffer(imageBuffer)) {
+            const imageType = imageBuffer ? detectDocxImageType(imageBuffer) : null;
+            if (imageBuffer && imageType) {
               try {
                 const dimensions = getImageDimensions(imageBuffer) ?? { width: 400, height: 300 };
                 const scaled = scaleToMaxWidth(dimensions.width, dimensions.height, 600);
@@ -303,6 +305,7 @@ export async function markdownToDocx(
                   new Paragraph({
                     children: [
                       new ImageRun({
+                        type: imageType,
                         data: imageBuffer,
                         transformation: scaled,
                       }),

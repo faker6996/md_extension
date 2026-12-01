@@ -29,6 +29,9 @@ async function main() {
     logLevel: 'silent',
   });
 
+  const withResolversBanner =
+    'if(typeof Promise.withResolvers!=="function"){Promise.withResolvers=function(){let r,j;const p=new Promise((a,b)=>{r=a;j=b});return{promise:p,resolve:r,reject:j}};}';
+
   await build({
     entryPoints: [path.join(sourceDir, 'pdf.worker.min.mjs')],
     outfile: path.join(destDir, 'pdf.worker.min.js'),
@@ -36,6 +39,7 @@ async function main() {
     minify: true,
     format: 'esm',
     platform: 'browser',
+    banner: { js: withResolversBanner },
     sourcemap: false,
     logLevel: 'silent',
   });

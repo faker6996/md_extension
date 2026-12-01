@@ -1,5 +1,4 @@
-import markdownIt from 'markdown-it';
-import type mdToken from 'markdown-it/lib/token.mjs';
+import markdownIt, { type Token as MdToken } from 'markdown-it';
 import { full as emoji } from 'markdown-it-emoji';
 import hljs from 'highlight.js/lib/common';
 import katex from 'katex';
@@ -20,12 +19,12 @@ type ImageRowTokenMeta = {
   mdxImageRowItems?: ImageRowItemRange[];
 };
 
-function getTokenImageRowItems(token: mdToken | undefined): ImageRowItemRange[] | null {
+function getTokenImageRowItems(token: MdToken | undefined): ImageRowItemRange[] | null {
   const meta = token?.meta as ImageRowTokenMeta | null | undefined;
   return meta?.mdxImageRowItems ?? null;
 }
 
-function setTokenImageRowItems(token: mdToken, items: ImageRowItemRange[]): void {
+function setTokenImageRowItems(token: MdToken, items: ImageRowItemRange[]): void {
   const nextMeta: ImageRowTokenMeta = {
     ...((token.meta as ImageRowTokenMeta | null | undefined) ?? {}),
     mdxImageRowItems: items,
@@ -33,7 +32,7 @@ function setTokenImageRowItems(token: mdToken, items: ImageRowItemRange[]): void
   token.meta = nextMeta;
 }
 
-function isImageRowSeparatorToken(token: mdToken): boolean {
+function isImageRowSeparatorToken(token: MdToken): boolean {
   return (
     token.type === 'softbreak' ||
     token.type === 'hardbreak' ||
@@ -41,7 +40,7 @@ function isImageRowSeparatorToken(token: mdToken): boolean {
   );
 }
 
-function collectImageRowItemRanges(children: mdToken[] | null): ImageRowItemRange[] | null {
+function collectImageRowItemRanges(children: MdToken[] | null): ImageRowItemRange[] | null {
   if (!children || children.length === 0) {
     return null;
   }
@@ -80,18 +79,18 @@ function collectImageRowItemRanges(children: mdToken[] | null): ImageRowItemRang
   return items.length >= 2 ? items : null;
 }
 
-function createHtmlInlineToken(referenceToken: mdToken, content: string): mdToken {
+function createHtmlInlineToken(referenceToken: MdToken, content: string): MdToken {
   const tokenConstructor = referenceToken.constructor as new (
     type: string,
     tag: string,
     nesting: 0
-  ) => mdToken;
+  ) => MdToken;
   const token = new tokenConstructor('html_inline', '', 0);
   token.content = content;
   return token;
 }
 
-function getImageRowItems(tokens: mdToken[], idx: number): ImageRowItemRange[] | null {
+function getImageRowItems(tokens: MdToken[], idx: number): ImageRowItemRange[] | null {
   const paragraphOpen = tokens[idx];
   if (!paragraphOpen || paragraphOpen.type !== 'paragraph_open') {
     return null;
@@ -248,7 +247,7 @@ function createMarkdownParser(
   allowRawHtml: boolean,
   renderTarget: RenderTarget,
   trustedStore?: TrustedHtmlStore
-): markdownIt {
+) {
   const wrapTrusted = (html: string): string => (trustedStore ? trustedStore.stash(html) : html);
 
   const parser = new markdownIt({
@@ -314,7 +313,7 @@ function createMarkdownParser(
   });
 
   parser.core.ruler.after('mdx_heading_ids', 'mdx_task_lists', (state) => {
-    const listStack: mdToken[] = [];
+    const listStack: MdToken[] = [];
 
     for (let index = 0; index < state.tokens.length; index += 1) {
       const token = state.tokens[index];
@@ -364,7 +363,9 @@ function createMarkdownParser(
 
       const parentList = listStack[listStack.length - 1];
       if (parentList) {
-        const existingClasses = (parentList.attrGet('class') ?? '').split(/\s+/).filter(Boolean);
+        const existingClasses = String(parentList.attrGet('class') ?? '')
+          .split(/\s+/)
+          .filter(Boolean);
         if (!existingClasses.includes('mdx-task-list')) {
           parentList.attrJoin('class', 'mdx-task-list');
         }
@@ -404,7 +405,7 @@ function createMarkdownParser(
 
         if (calloutType) {
           token.meta = {
-            ...((token.meta as Record<string, unknown> | null | undefined) ?? {}),
+            ...(token.meta ?? {}),
             mdxCalloutType: calloutType,
           };
         }
@@ -413,7 +414,7 @@ function createMarkdownParser(
         const calloutType = calloutStack.pop() ?? null;
         if (calloutType) {
           token.meta = {
-            ...((token.meta as Record<string, unknown> | null | undefined) ?? {}),
+            ...(token.meta ?? {}),
             mdxCalloutType: calloutType,
           };
         }
@@ -434,7 +435,7 @@ function createMarkdownParser(
         continue;
       }
 
-      const rowChildren: mdToken[] = [];
+      const rowChildren: MdToken[] = [];
       for (const item of items) {
         rowChildren.push(createHtmlInlineToken(children[item.start], '<span class="mdx-image-row-item">'));
         rowChildren.push(...children.slice(item.start, item.end));
@@ -862,7 +863,9 @@ function getNonceAttr(nonce?: string): string {
 function getBundledMermaidPathCandidates(): string[] {
   return [
     path.join(__dirname, 'mermaid', 'mermaid.min.js'),
+    path.join(__dirname, '..', '..', 'out', 'mermaid', 'mermaid.min.js'),
     path.join(__dirname, '..', 'node_modules', 'mermaid', 'dist', 'mermaid.min.js'),
+    path.join(__dirname, '..', '..', 'node_modules', 'mermaid', 'dist', 'mermaid.min.js'),
   ];
 }
 
@@ -881,7 +884,7 @@ function getPinnedMermaidCdnUrl(): string {
     // Fall back to a pinned known-good version if package metadata is unavailable.
   }
 
-  return 'https://cdn.jsdelivr.net/npm/mermaid@10.9.6/dist/mermaid.min.js';
+  return 'https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.min.js';
 }
 
 let cachedBundledMermaidScript: string | null | undefined;
@@ -1040,7 +1043,7 @@ export function markdownToHtml(
   }
 
   // Define CSS variables based on mode
-  let cssVariables = '';
+  let cssVariables: string;
   if (!isPreview) {
     const palette = getStaticThemePalette(themeMode);
     cssVariables = `
@@ -1072,7 +1075,7 @@ export function markdownToHtml(
   }
 
   // Mermaid initialization
-  let mermaidInit = '';
+  let mermaidInit: string;
   if (isPreview) {
     // Dynamic theme detection for preview
     mermaidInit = `
@@ -1406,31 +1409,38 @@ export function markdownToHtml(
         }, 60);
       };
 
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => {
-          initCopyButtons();
-          scheduleMermaidRender();
-        }, { once: true });
-      } else {
-        initCopyButtons();
-        scheduleMermaidRender();
-      }
-
-      const themeObserver = new MutationObserver((mutations) => {
-        if (
-          mutations.some(
-            (mutation) =>
-              mutation.attributeName === 'class' || mutation.attributeName === 'data-vscode-theme-kind'
-          )
-        ) {
-          scheduleMermaidRender();
+      const initThemeObserver = () => {
+        if (!document.body) {
+          return;
         }
-      });
+        const themeObserver = new MutationObserver((mutations) => {
+          if (
+            mutations.some(
+              (mutation) =>
+                mutation.attributeName === 'class' || mutation.attributeName === 'data-vscode-theme-kind'
+            )
+          ) {
+            scheduleMermaidRender();
+          }
+        });
 
-      themeObserver.observe(document.body, {
-        attributes: true,
-        attributeFilter: ['class', 'data-vscode-theme-kind'],
-      });
+        themeObserver.observe(document.body, {
+          attributes: true,
+          attributeFilter: ['class', 'data-vscode-theme-kind'],
+        });
+      };
+
+      const startPreview = () => {
+        initCopyButtons();
+        initThemeObserver();
+        scheduleMermaidRender();
+      };
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startPreview, { once: true });
+      } else {
+        startPreview();
+      }
 
       const vscodeApi = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
       let ignoreScrollUntil = 0;
@@ -1565,7 +1575,7 @@ export function markdownToHtml(
   const katexCssHref =
     htmlOptions?.katexCssUrl ??
     getBundledKatexCssHref() ??
-    'https://cdn.jsdelivr.net/npm/katex@0.16.27/dist/katex.min.css';
+    'https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css';
 
   const katexCssTag = htmlOptions?.inlineKatexCss
     ? (() => {

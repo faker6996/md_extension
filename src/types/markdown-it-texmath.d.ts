@@ -1,5 +1,5 @@
 declare module 'markdown-it-texmath' {
-  import { PluginWithOptions } from 'markdown-it';
+  import type markdownIt from 'markdown-it';
 
   interface TexmathOptions {
     engine?: {
@@ -9,6 +9,6 @@ declare module 'markdown-it-texmath' {
     katexOptions?: Record<string, unknown>;
   }
 
-  const texmath: PluginWithOptions<TexmathOptions>;
+  const texmath: (md: markdownIt, options?: TexmathOptions) => void;
   export default texmath;
 }

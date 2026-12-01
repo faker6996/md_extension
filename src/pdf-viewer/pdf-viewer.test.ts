@@ -185,7 +185,9 @@ void test(
     try {
       const page = await browser.newPage();
       await page.setViewport({ width: 1200, height: 800 });
-      page.on('pageerror', (error) => pageErrors.push(error.message));
+      page.on('pageerror', (error: unknown) =>
+        pageErrors.push(error instanceof Error ? error.message : String(error))
+      );
       page.on('console', (message) => {
         if (message.type() === 'error') {
           consoleErrors.push(message.text());
@@ -397,7 +399,9 @@ void test(
 
     try {
       const page = await browser.newPage();
-      page.on('pageerror', (error) => pageErrors.push(error.message));
+      page.on('pageerror', (error: unknown) =>
+        pageErrors.push(error instanceof Error ? error.message : String(error))
+      );
 
       await page.evaluateOnNewDocument(`
         Object.defineProperty(window, 'Worker', {

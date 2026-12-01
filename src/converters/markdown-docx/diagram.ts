@@ -81,7 +81,7 @@ export async function renderDiagramToPngBuffer(
     const { html, selector } = diagramHtml;
     const baseViewport = { width: 1600, height: 1200 };
     await page.setViewport(baseViewport);
-    await page.setContent(html, { waitUntil: 'networkidle0', timeout: 15_000 }).catch(() => undefined);
+    await page.setContent(html, { waitUntil: 'load', timeout: 15_000 }).catch(() => undefined);
     await waitForDiagram(page, diagramType, selector);
 
     let element = await page.$(selector);
@@ -94,7 +94,7 @@ export async function renderDiagramToPngBuffer(
         width: Math.ceil(box.width + padding * 2),
         height: Math.ceil(box.height + padding * 2),
       });
-      await page.setContent(html, { waitUntil: 'networkidle0', timeout: 15_000 }).catch(() => undefined);
+      await page.setContent(html, { waitUntil: 'load', timeout: 15_000 }).catch(() => undefined);
       await waitForDiagram(page, diagramType, selector);
       element = await page.$(selector);
       box = element ? await element.boundingBox() : null;

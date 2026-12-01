@@ -59,6 +59,19 @@ export function buildPdfViewerHtml(options: PdfViewerHtmlOptions): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
   <title>${title}</title>
+  <script nonce="${nonce}">
+    if (typeof Promise.withResolvers !== 'function') {
+      Promise.withResolvers = function withResolvers() {
+        let resolve;
+        let reject;
+        const promise = new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        return { promise, resolve, reject };
+      };
+    }
+  </script>
   <script nonce="${nonce}" src="${escapeHtml(options.pdfJsUri)}"></script>
   <script nonce="${nonce}" src="${escapeHtml(options.pdfViewerUri)}"></script>
   <link rel="stylesheet" href="${escapeHtml(options.pdfViewerCssUri)}">
